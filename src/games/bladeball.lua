@@ -27,6 +27,7 @@ end
 local CONFIG = {
     auto_attack = true,
     attack_cooldown = 0.3,
+    show_hitbox = true,
 
     hitbox_name = "velorahitbox",
     hitbox_diameter = 24,
@@ -113,7 +114,7 @@ local function watch_character(model)
 
     task.spawn(function()
         local hrp = model:WaitForChild("HumanoidRootPart", 10)
-        if hrp and character == model then
+        if hrp and character == model and CONFIG.show_hitbox then
             ensure_hitbox(model)
         end
     end)
@@ -213,11 +214,15 @@ local function update(dt)
         return
     end
 
-    if hitbox and hitbox.Parent ~= model then
-        hitbox = nil
-    end
-    if not hitbox then
-        ensure_hitbox(model)
+    if CONFIG.show_hitbox then
+        if hitbox and hitbox.Parent ~= model then
+            hitbox = nil
+        end
+        if not hitbox then
+            ensure_hitbox(model)
+        end
+    elseif hitbox then
+        destroy_hitbox()
     end
 
     local now = os.clock()
@@ -305,7 +310,7 @@ local function build_ui()
     end
 
     local V = ctx.require("src/lib/velora/init.lua")
-    local win = V.open({ title = "VELORA - Blade Ball", height = 200 })
+    local win = V.open({ title = "VELORA - Blade Ball", height = 240 })
     local main = win:tab("Principal")
 
     V.components.toggle(main, {
@@ -313,6 +318,18 @@ local function build_ui()
         text = "Auto attack ball",
         default = CONFIG.auto_attack,
         on_change = function(value) CONFIG.auto_attack = value end,
+    })
+
+    V.components.toggle(main, {
+        name = "HitboxVisivel",
+        text = "Visible hitbox",
+        default = CONFIG.show_hitbox,
+        on_change = function(value)
+            CONFIG.show_hitbox = value
+            if not value then
+                destroy_hitbox()
+            end
+        end,
     })
 
     V.components.toggle(main, {
@@ -335,7 +352,7 @@ log("handler ativo | place", game.PlaceId,
 -- start
 -- ---------------------------------------------------------------------------
 
-if character then
+if character and CONFIG.show_hitbox then
     ensure_hitbox(character)
 end
 
