@@ -177,9 +177,16 @@ function Background:_build_grid()
     self.prev_n = 0
 
     local spacing = cfg.spacing
-    local origin = spacing * 0.5
-    local cols = math.max(0, math.floor((w - origin) / spacing) + 1)
-    local rows = math.max(0, math.floor((h - origin) / spacing) + 1)
+    local max_dots = cfg.max_dots or 190
+    local cols, rows, origin
+    repeat
+        origin = spacing * 0.5
+        cols = math.max(0, math.floor((w - origin) / spacing) + 1)
+        rows = math.max(0, math.floor((h - origin) / spacing) + 1)
+        if cols * rows > max_dots then
+            spacing += 2
+        end
+    until cols * rows <= max_dots
     self.cols, self.rows = cols, rows
     self.amb_size = UDim2.fromScale(cfg.min_size / w, cfg.min_size / h)
 

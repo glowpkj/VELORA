@@ -28,7 +28,6 @@ local CONFIG = {
     box_thickness = 1.5,
     snap_thickness = 1.5,
     smooth_speed = 22,
-    parts_refresh = 0.75,
     offscreen_margin = 320,
     enemy_color = Color3.fromRGB(124, 92, 255),
 
@@ -81,41 +80,29 @@ local function get_cache(character, now)
         c.humanoid = character:FindFirstChildWhichIsA("Humanoid", true)
     end
 
-    if not c.parts or not c.refresh_at or (now - c.refresh_at) > CONFIG.parts_refresh then
-        local parts = {}
-        for _, descendant in ipairs(character:GetDescendants()) do
-            if descendant:IsA("BasePart")
-                and descendant.Transparency < 1
-                and not descendant:FindFirstAncestorWhichIsA("Tool") then
-                parts[#parts + 1] = descendant
-            end
-        end
-        c.parts = parts
-        c.refresh_at = now
-    end
-
     return c
 end
 
-local function project_model(camera, parts)
+-- caixa do boneco pela bounding box do model (8 projecoes em vez de 8 por parte)
+local function project_model(camera, character)
+    local ok, box_cf, box_size = pcall(character.GetBoundingBox, character)
+    if not ok or not box_cf then
+        return nil
+    end
+
     local min_x, min_y = math.huge, math.huge
     local max_x, max_y = -math.huge, -math.huge
     local any = false
 
-    for _, part in ipairs(parts) do
-        local cframe = part.CFrame
-        local size = part.Size
-
-        for _, corner in ipairs(CORNERS) do
-            local world = cframe * Vector3.new(corner.X * size.X, corner.Y * size.Y, corner.Z * size.Z)
-            local point, on_screen = camera:WorldToViewportPoint(world)
-            if on_screen and point.Z > 0 then
-                any = true
-                min_x = math.min(min_x, point.X)
-                min_y = math.min(min_y, point.Y)
-                max_x = math.max(max_x, point.X)
-                max_y = math.max(max_y, point.Y)
-            end
+    for _, corner in ipairs(CORNERS) do
+        local world = box_cf * Vector3.new(corner.X * box_size.X, corner.Y * box_size.Y, corner.Z * box_size.Z)
+        local point, on_screen = camera:WorldToViewportPoint(world)
+        if on_screen and point.Z > 0 then
+            any = true
+            min_x = math.min(min_x, point.X)
+            min_y = math.min(min_y, point.Y)
+            max_x = math.max(max_x, point.X)
+            max_y = math.max(max_y, point.Y)
         end
     end
 
@@ -378,7 +365,7 @@ local function update_esp(dt)
                 end
 
                 if on_screen_hint(camera, character, viewport) then
-                    local target = project_model(camera, c.parts)
+                    local target = project_model(camera, character)
                     if target then
                         entry.rect = smooth_rect(entry.rect, target, alpha)
 
@@ -556,76 +543,55 @@ local function build_ui()
     end
 
     local V = ctx.require("src/lib/velora/init.lua")
-    local win = V.open({ title = "VELORA - Universal", height = 500 })
-    V.util.list(win.content, 6)
+    local win = V.open({ title = "VELORA - Universal", height = 420 })
 
-    V.components.toggle(win.content, {
+    local visual = win:tab("Visual")
+    local player = win:tab("Player")
+    local extras = win:tab("Extras")
+
+    V.components.toggle(visual, {
         name = "ESPBox",
         text = "ESP caixa",
         default = CONFIG.esp_box,
         on_change = function(value) CONFIG.esp_box = value end,
     })
 
-    V.components.toggle(win.content, {
+    V.components.toggle(visual, {
         name = "ESPSnap",
         text = "Snapline",
         default = CONFIG.esp_snap,
         on_change = function(value) CONFIG.esp_snap = value end,
     })
 
-    V.components.toggle(win.content, {
+    V.components.toggle(visual, {
         name = "ESPName",
         text = "ESP nome",
         default = CONFIG.esp_name,
         on_change = function(value) CONFIG.esp_name = value end,
     })
 
-    V.components.toggle(win.content, {
+    V.components.toggle(visual, {
         name = "ESPHealth",
         text = "ESP vida",
         default = CONFIG.health_esp,
         on_change = function(value) CONFIG.health_esp = value end,
     })
 
-    V.components.toggle(win.content, {
+    V.components.toggle(visual, {
         name = "Wallhack",
         text = "Wallhack (velorahigh)",
         default = CONFIG.wallhack,
         on_change = function(value) CONFIG.wallhack = value end,
     })
 
-    V.components.toggle(win.content, {
+    V.components.toggle(visual, {
         name = "TeamCheck",
         text = "Team check",
         default = CONFIG.team_check,
         on_change = function(value) CONFIG.team_check = value end,
     })
 
-    V.components.toggle(win.content, {
-        name = "Fullbright",
-        text = "Fullbright",
-        default = CONFIG.fullbright,
-        on_change = function(value)
-            CONFIG.fullbright = value
-            set_fullbright(value)
-        end,
-    })
-
-    V.components.toggle(win.content, {
-        name = "InfiniteJump",
-        text = "Pulo infinito",
-        default = CONFIG.infinite_jump,
-        on_change = function(value) CONFIG.infinite_jump = value end,
-    })
-
-    V.components.toggle(win.content, {
-        name = "AntiAfk",
-        text = "Anti-AFK",
-        default = CONFIG.anti_afk,
-        on_change = function(value) CONFIG.anti_afk = value end,
-    })
-
-    V.components.slider(win.content, {
+    V.components.slider(player, {
         name = "WalkSpeed",
         text = "Velocidade",
         min = 16,
@@ -638,7 +604,7 @@ local function build_ui()
         end,
     })
 
-    V.components.slider(win.content, {
+    V.components.slider(player, {
         name = "JumpPower",
         text = "Forca do pulo",
         min = 50,
@@ -649,6 +615,30 @@ local function build_ui()
             CONFIG.jump_power = value
             apply_jump_power()
         end,
+    })
+
+    V.components.toggle(player, {
+        name = "InfiniteJump",
+        text = "Pulo infinito",
+        default = CONFIG.infinite_jump,
+        on_change = function(value) CONFIG.infinite_jump = value end,
+    })
+
+    V.components.toggle(extras, {
+        name = "Fullbright",
+        text = "Fullbright",
+        default = CONFIG.fullbright,
+        on_change = function(value)
+            CONFIG.fullbright = value
+            set_fullbright(value)
+        end,
+    })
+
+    V.components.toggle(extras, {
+        name = "AntiAfk",
+        text = "Anti-AFK",
+        default = CONFIG.anti_afk,
+        on_change = function(value) CONFIG.anti_afk = value end,
     })
 end
 

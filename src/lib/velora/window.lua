@@ -129,11 +129,25 @@ function Window.new(config)
     body.ZIndex = 3
     body.Parent = frame
 
+    -- abas: coluna a esquerda do corpo
+    local tab_width = theme.size.tab_width or 132
+
+    local tab_bar = Instance.new("Frame")
+    tab_bar.Name = "Tabs"
+    tab_bar.Size = UDim2.new(0, tab_width, 1, -padding * 2)
+    tab_bar.Position = UDim2.fromOffset(padding, padding)
+    tab_bar.BackgroundTransparency = 1
+    tab_bar.BorderSizePixel = 0
+    tab_bar.ZIndex = 3
+    tab_bar.Parent = body
+    util.list(tab_bar, 4)
+
     local content = Instance.new("Frame")
     content.Name = "Content"
-    content.Size = UDim2.new(1, -padding * 2, 1, -padding * 2)
-    content.Position = UDim2.fromOffset(padding, padding)
+    content.Size = UDim2.new(1, -(padding * 3 + tab_width), 1, -padding * 2)
+    content.Position = UDim2.fromOffset(padding + tab_width + padding, padding)
     content.BackgroundTransparency = 1
+    content.BorderSizePixel = 0
     content.Parent = body
 
     local self = setmetatable({
@@ -142,6 +156,7 @@ function Window.new(config)
         header = header,
         title = title,
         body = body,
+        tab_bar = tab_bar,
         content = content,
         background = background,
         config = config,
@@ -150,6 +165,8 @@ function Window.new(config)
         _destroy_after = false,
         _title_rest = title_rest,
         _connections = connections,
+        _tabs = {},
+        _selected_index = nil,
     }, Window)
 
     -- mola da escala da janela (abrir, fechar e lift do arraste)
@@ -234,6 +251,128 @@ end
 
 function Window:set_title(text)
     self.title.Text = tostring(text)
+end
+
+-- cria uma aba e retorna a pagina dela (use como parent dos componentes)
+-- a primeira aba criada ja sobe selecionada
+function Window:tab(name)
+    name = tostring(name or ("Aba " .. (#self._tabs + 1)))
+    local index = #self._tabs + 1
+
+    local button = Instance.new("TextButton")
+    button.Name = name
+    button.Size = UDim2.new(1, 0, 0, theme.size.tab_height or 30)
+    button.BackgroundColor3 = theme.colors.row
+    button.BackgroundTransparency = 1
+    button.BorderSizePixel = 0
+    button.AutoButtonColor = false
+    button.Font = theme.font.title
+    button.Text = name
+    button.TextSize = 12
+    button.TextColor3 = theme.colors.text_dim or theme.colors.off
+    button.TextXAlignment = Enum.TextXAlignment.Left
+    button.ZIndex = 3
+    button.Parent = self.tab_bar
+    util.corner(button, 6)
+
+    local button_pad = Instance.new("UIPadding")
+    button_pad.PaddingLeft = UDim.new(0, 10)
+    button_pad.Parent = button
+
+    local page = Instance.new("CanvasGroup")
+    page.Name = "Page_" .. name
+    page.Size = UDim2.fromScale(1, 1)
+    page.BackgroundTransparency = 1
+    page.BorderSizePixel = 0
+    page.GroupTransparency = 0
+    page.Visible = false
+    page.Parent = self.content
+    util.list(page, 6)
+
+    local tab = { name = name, button = button, page = page }
+
+    tab.paint = function(active)
+        TweenService:Create(button, anim.info.hover, {
+            BackgroundTransparency = active and 0 or 1,
+            TextColor3 = active and theme.colors.text or (theme.colors.text_dim or theme.colors.off),
+        }):Play()
+    end
+
+    button.MouseEnter:Connect(function()
+        if self._selected_index == index then
+            return
+        end
+        TweenService:Create(button, anim.info.hover, {
+            BackgroundTransparency = 0.55,
+            BackgroundColor3 = theme.colors.row_hover,
+        }):Play()
+    end)
+
+    button.MouseLeave:Connect(function()
+        if self._selected_index == index then
+            return
+        end
+        TweenService:Create(button, anim.info.hover, { BackgroundTransparency = 1 }):Play()
+    end)
+
+    button.MouseButton1Click:Connect(function()
+        self:select_tab(index)
+    end)
+
+    self._tabs[index] = tab
+    if not self._selected_index then
+        self:select_tab(index, true)
+    end
+
+    return page
+end
+
+function Window:_tab_index(target)
+    if type(target) == "number" then
+        if self._tabs[target] then
+            return target
+        end
+        return nil
+    end
+
+    for i, tab in ipairs(self._tabs) do
+        if tab == target or tab.page == target or tab.button == target or tab.name == target then
+            return i
+        end
+    end
+
+    return nil
+end
+
+-- troca de aba: pagina antiga some, nova aparece com fade curto
+function Window:select_tab(target, instant)
+    local index = self:_tab_index(target)
+    if not index or self._selected_index == index then
+        return
+    end
+
+    self._selected_index = index
+
+    for i, tab in ipairs(self._tabs) do
+        local active = i == index
+        tab.page.Visible = active
+        tab.paint(active)
+
+        if active then
+            if instant then
+                tab.page.GroupTransparency = 0
+            else
+                tab.page.GroupTransparency = 1
+                TweenService:Create(
+                    tab.page,
+                    TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+                    { GroupTransparency = 0 }
+                ):Play()
+            end
+        end
+    end
+
+    return self._tabs[index].page
 end
 
 -- abertura: mola de escala + fade + titulo deslizando + onda de bolinhas

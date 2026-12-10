@@ -28,7 +28,6 @@ local CONFIG = {
     box_thickness = 1.5,
     snap_thickness = 1.5,
     smooth_speed = 22,
-    parts_refresh = 0.75,
     offscreen_margin = 320,
 
     esp_box = true,
@@ -44,6 +43,8 @@ local CONFIG = {
     aim_smooth = 0.3,
     aim_wall_check = true,
     aim_max_distance = 700,
+    aim_show_fov = true,
+    aim_color = Color3.fromRGB(124, 92, 255),
 }
 
 local TEAMS = {
@@ -110,41 +111,28 @@ local function get_cache(model, now)
         c.humanoid = model:FindFirstChildWhichIsA("Humanoid", true)
     end
 
-    if not c.parts or not c.refresh_at or (now - c.refresh_at) > CONFIG.parts_refresh then
-        local parts = {}
-        for _, descendant in ipairs(model:GetDescendants()) do
-            if descendant:IsA("BasePart")
-                and descendant.Transparency < 1
-                and not descendant:FindFirstAncestorWhichIsA("Tool") then
-                parts[#parts + 1] = descendant
-            end
-        end
-        c.parts = parts
-        c.refresh_at = now
-    end
-
     return c
 end
 
-local function project_model(camera, parts)
-    local min_x, min_y = math.huge, math.huge
-    local max_x, max_y = -math.huge, -math.huge
+-- caixa do boneco pela bounding box do model (8 projecoes em vez de 8 por parte)
+local function project_model(camera, model)
+    local ok, box_cf, box_size = pcall(model.GetBoundingBox, model)
+    if not ok or not box_cf then
+        return nil
+    end
+
+    local min_x, min_y = math.huge, math.huge    local max_x, max_y = -math.huge, -math.huge
     local any = false
 
-    for _, part in ipairs(parts) do
-        local cframe = part.CFrame
-        local size = part.Size
-
-        for _, corner in ipairs(CORNERS) do
-            local world = cframe * Vector3.new(corner.X * size.X, corner.Y * size.Y, corner.Z * size.Z)
-            local point, on_screen = camera:WorldToViewportPoint(world)
-            if on_screen and point.Z > 0 then
-                any = true
-                min_x = math.min(min_x, point.X)
-                min_y = math.min(min_y, point.Y)
-                max_x = math.max(max_x, point.X)
-                max_y = math.max(max_y, point.Y)
-            end
+    for _, corner in ipairs(CORNERS) do
+        local world = box_cf * Vector3.new(corner.X * box_size.X, corner.Y * box_size.Y, corner.Z * box_size.Z)
+        local point, on_screen = camera:WorldToViewportPoint(world)
+        if on_screen and point.Z > 0 then
+            any = true
+            min_x = math.min(min_x, point.X)
+            min_y = math.min(min_y, point.Y)
+            max_x = math.max(max_x, point.X)
+            max_y = math.max(max_y, point.Y)
         end
     end
 
@@ -515,11 +503,20 @@ local function is_teammate(model, c)
 
     c = c or get_cache(model, os.clock())
 
+    -- resultado fica 1s em cache: evita O(n^2) de time por frame
+    local now = os.clock()
+    if c.team_at and (now - c.team_at) < 1 then
+        return c.teammate
+    end
+    c.team_at = now
+    c.teammate = false
+
     -- 1. Teams do Roblox (mais confiavel quando existe)
     local my_team = team_of(local_player)
     local other_team = team_of(find_player(model))
     if my_team and other_team then
-        return my_team == other_team
+        c.teammate = my_team == other_team
+        return c.teammate
     end
 
     -- 2. cor do Highlight
@@ -527,7 +524,8 @@ local function is_teammate(model, c)
     if my_highlight_team and c.highlight then
         local team = classify(c.highlight)
         if team then
-            return team.name == my_highlight_team
+            c.teammate = team.name == my_highlight_team
+            return c.teammate
         end
     end
 
@@ -536,11 +534,13 @@ local function is_teammate(model, c)
     local my_role = my_character and my_character:GetAttribute("CharacterName")
     local role = model:GetAttribute("CharacterName")
     if my_role ~= nil and role ~= nil and my_role ~= "" and role ~= "" then
-        return my_role == role
+        c.teammate = my_role == role
+        return c.teammate
     end
 
     -- 4. nasceu perto no respawn (ultimo recurso)
-    return spawn_team[model.Name] == true
+    c.teammate = spawn_team[model.Name] == true
+    return c.teammate
 end
 
 spawn_conn = local_player.CharacterAdded:Connect(mark_spawn_teammates)
@@ -593,7 +593,7 @@ local function update_esp(dt)
                 end
 
                 if on_screen_hint(camera, model, viewport) then
-                    local target = project_model(camera, c.parts)
+                    local target = project_model(camera, model)
                     if target then
                         entry.rect = smooth_rect(entry.rect, target, alpha)
 
@@ -666,45 +666,94 @@ local aim_params = RaycastParams.new()
 aim_params.FilterType = Enum.RaycastFilterType.Exclude
 aim_params.IgnoreWater = true
 
-local function can_see(camera, character, target_pos)
-    local filter = { character }
-    if local_player.Character then
-        filter[#filter + 1] = local_player.Character
+local fov_circle = nil
+if drawing_ok then
+    local ok, circle = pcall(function()
+        return Drawing.new("Circle")
+    end)
+    if ok and circle then
+        circle.Filled = false
+        circle.Thickness = 1.5
+        circle.Transparency = 0.45
+        circle.Color = CONFIG.aim_color
+        circle.Visible = false
+        fov_circle = circle
+    end
+end
+
+local function own_character()
+    local character = local_player.Character
+    if character then
+        return character
+    end
+    local folder = Workspace:FindFirstChild("Characters")
+    if folder then
+        return folder:FindFirstChild(local_player.Name)
+    end
+    return nil
+end
+
+local function can_see(camera, model, target_pos)
+    local filter = { model }
+    local mine = own_character()
+    if mine then
+        filter[#filter + 1] = mine
     end
     aim_params.FilterDescendantsInstances = filter
 
     local origin = camera.CFrame.Position
     local result = Workspace:Raycast(origin, target_pos - origin, aim_params)
-    return result == nil or result.Instance:IsDescendantOf(character)
+    return result == nil or result.Instance:IsDescendantOf(model)
 end
 
+-- posicao da cabeca: parte "Head"; fallback no topo da bounding box
+local function get_head_position(model)
+    local head = model:FindFirstChild("Head")
+    if head and head:IsA("BasePart") then
+        return head.Position
+    end
+
+    head = model:FindFirstChild("Head", true)
+    if head and head:IsA("BasePart") then
+        return head.Position
+    end
+
+    local ok, box_cf, box_size = pcall(model.GetBoundingBox, model)
+    if not ok or not box_cf then
+        return nil
+    end
+    return (box_cf * CFrame.new(0, box_size.Y * 0.5, 0)).Position
+end
+
+-- alvos do mesmo jeito que o ESP: workspace.Characters + Highlight + time
 local function find_head_target(camera)
     local viewport = camera.ViewportSize
     local center = Vector2.new(viewport.X / 2, viewport.Y / 2)
     local eye = camera.CFrame.Position
+    local now = os.clock()
 
     local best_pos, best_score = nil, CONFIG.aim_fov
 
-    for _, player in ipairs(Players:GetPlayers()) do
-        if player ~= local_player then
-            local character = player.Character
-            if character and character.Parent then
-                local humanoid = character:FindFirstChildWhichIsA("Humanoid", true)
-                local dead = character:GetAttribute("Dead") == true
-                if humanoid and humanoid.Health > 0 and not dead then
-                    local head = character:FindFirstChild("Head")
-                    if head and head:IsA("BasePart") and not is_teammate(character) then
-                        local head_pos = head.Position
-                        if (head_pos - eye).Magnitude <= CONFIG.aim_max_distance then
-                            local screen, on_screen = camera:WorldToViewportPoint(head_pos)
-                            if on_screen and screen.Z > 0 then
-                                local score = (Vector2.new(screen.X, screen.Y) - center).Magnitude
-                                if score <= best_score then
-                                    if not CONFIG.aim_wall_check
-                                        or can_see(camera, character, head_pos) then
-                                        best_pos = head_pos
-                                        best_score = score
-                                    end
+    for model in pairs(collect_characters()) do
+        local c = get_cache(model, now)
+        local dead = model:GetAttribute("Dead") == true
+        local humanoid = c.humanoid
+        local alive = (humanoid == nil) or humanoid.Health > 0
+
+        if not dead and alive then
+            local team = c.highlight and classify(c.highlight)
+            if team and not is_teammate(model, c) then
+                local head_pos = get_head_position(model)
+                if head_pos then
+                    if (head_pos - eye).Magnitude <= CONFIG.aim_max_distance then
+                        local screen, on_screen = camera:WorldToViewportPoint(head_pos)
+                        if on_screen and screen.Z > 0 then
+                            local score = (Vector2.new(screen.X, screen.Y) - center).Magnitude
+                            if score <= best_score then
+                                if not CONFIG.aim_wall_check
+                                    or can_see(camera, model, head_pos) then
+                                    best_pos = head_pos
+                                    best_score = score
                                 end
                             end
                         end
@@ -737,16 +786,34 @@ local function is_aim_held()
     return false
 end
 
+local function update_fov_circle(camera)
+    if not fov_circle then
+        return
+    end
+    if not CONFIG.aimbot or not CONFIG.aim_show_fov then
+        fov_circle.Visible = false
+        return
+    end
+
+    local viewport = camera.ViewportSize
+    fov_circle.Position = Vector2.new(viewport.X / 2, viewport.Y / 2)
+    fov_circle.Radius = CONFIG.aim_fov
+    fov_circle.Color = CONFIG.aim_color
+    fov_circle.Visible = true
+end
+
 local function update_aim(dt)
+    local camera = Workspace.CurrentCamera
+    if not camera then
+        return
+    end
+
+    update_fov_circle(camera)
+
     if not CONFIG.aimbot then
         return
     end
     if not is_aim_held() then
-        return
-    end
-
-    local camera = Workspace.CurrentCamera
-    if not camera then
         return
     end
 
@@ -768,59 +835,61 @@ local function build_ui()
     end
 
     local V = ctx.require("src/lib/velora/init.lua")
-    local win = V.open({ title = "VELORA - BloxStrike", height = 500 })
-    V.util.list(win.content, 6)
+    local win = V.open({ title = "VELORA - BloxStrike", height = 420 })
 
-    V.components.toggle(win.content, {
+    local visual = win:tab("Visual")
+    local aim = win:tab("Mira")
+
+    V.components.toggle(visual, {
         name = "ESPBox",
         text = "ESP caixa",
         default = CONFIG.esp_box,
         on_change = function(value) CONFIG.esp_box = value end,
     })
 
-    V.components.toggle(win.content, {
+    V.components.toggle(visual, {
         name = "ESPSnap",
         text = "Snapline",
         default = CONFIG.esp_snap,
         on_change = function(value) CONFIG.esp_snap = value end,
     })
 
-    V.components.toggle(win.content, {
+    V.components.toggle(visual, {
         name = "ESPHealth",
         text = "ESP vida",
         default = CONFIG.health_esp,
         on_change = function(value) CONFIG.health_esp = value end,
     })
 
-    V.components.toggle(win.content, {
+    V.components.toggle(visual, {
         name = "Wallhack",
         text = "Wallhack (velorahigh)",
         default = CONFIG.wallhack,
         on_change = function(value) CONFIG.wallhack = value end,
     })
 
-    V.components.toggle(win.content, {
+    V.components.toggle(visual, {
         name = "TeamCheck",
         text = "Team check",
         default = CONFIG.team_check,
         on_change = function(value) CONFIG.team_check = value end,
     })
 
-    V.components.toggle(win.content, {
+    V.components.toggle(aim, {
         name = "Aimbot",
         text = "Aimbot cabeca",
         default = CONFIG.aimbot,
         on_change = function(value) CONFIG.aimbot = value end,
     })
 
-    V.components.keybind(win.content, {
+    V.components.keybind(aim, {
         name = "AimKey",
         text = "Tecla da mira",
         default = CONFIG.aim_key,
         on_change = function(value) CONFIG.aim_key = value end,
     })
 
-    V.components.slider(win.content, {
+    V.components.slider(aim, {
         name = "AimFov",
         text = "FOV da mira",
         min = 30,
@@ -830,7 +899,7 @@ local function build_ui()
         on_change = function(value) CONFIG.aim_fov = value end,
     })
 
-    V.components.slider(win.content, {
+    V.components.slider(aim, {
         name = "AimSmooth",
         text = "Suavizacao",
         min = 0.05,
@@ -838,6 +907,13 @@ local function build_ui()
         step = 0.05,
         default = CONFIG.aim_smooth,
         on_change = function(value) CONFIG.aim_smooth = value end,
+    })
+
+    V.components.toggle(aim, {
+        name = "AimShowFov",
+        text = "Mostrar FOV",
+        default = CONFIG.aim_show_fov,
+        on_change = function(value) CONFIG.aim_show_fov = value end,
     })
 end
 
@@ -877,6 +953,10 @@ local function cleanup()
     esp_connection:Disconnect()
     if spawn_conn then
         spawn_conn:Disconnect()
+    end
+    if fov_circle then
+        pcall(function() fov_circle:Remove() end)
+        fov_circle = nil
     end
     pcall(function()
         RunService:UnbindFromRenderStep("VELORA_BLOXSTRIKE_AIM")

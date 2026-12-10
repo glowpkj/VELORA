@@ -14,6 +14,7 @@ return {
         accent_soft = Color3.fromRGB(178, 160, 255),
         off = Color3.fromRGB(52, 52, 64),
         text = Color3.fromRGB(235, 235, 242),
+        text_dim = Color3.fromRGB(140, 140, 158),
         line = Color3.fromRGB(38, 38, 50),
     },
 
@@ -27,6 +28,8 @@ return {
         header_height = 44,
         corner_radius = 0,
         padding = 16,
+        tab_width = 132,
+        tab_height = 30,
     },
 
     transparency = {
@@ -41,18 +44,19 @@ return {
     -- background interativo (grade de bolinhas + luz radial que segue o mouse)
     background = {
         color = Color3.fromRGB(3, 3, 3), -- #030303
-        spacing = 30,
-        radius = 138,
+        spacing = 38,
+        radius = 126,
         min_size = 4,
-        max_size = 19.6,
+        max_size = 18,
         max_opacity = 0.88,
-        ambient_opacity = 0.12, -- bolinhas levemente visiveis em repouso
+        ambient_opacity = 0.10, -- bolinhas levemente visiveis em repouso
         pos_lerp = 0.5, -- quanto maior, mais colado no cursor (0.23 = mais suave)
         opacity_lerp = 0.13,
-        glow_layers = 22,
+        glow_layers = 7,
         glow_peak = 0.13,
         glow_color = Color3.fromRGB(198, 206, 218),
         dot_dim = Color3.fromRGB(122, 130, 144),
         dot_bright = Color3.fromRGB(236, 242, 252),
+        max_dots = 190, -- teto de bolinhas para proteger o fps
     },
 }
