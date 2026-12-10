@@ -1,4 +1,4 @@
 return {
-    version = "0.0.9",
-    notes = "handler universal: ESP, fullbright, velocidade, pulo, pulo infinito e anti-AFK",
+    version = "0.0.10",
+    notes = "transportes HTTP com request primeiro e headers no-cache, loader ignora cache do HttpGet",
 }
