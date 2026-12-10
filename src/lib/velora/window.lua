@@ -45,7 +45,10 @@ function Window.new(config)
     gui.Parent = util.gui_parent()
 
     -- ancorada no centro: a escala cresce a partir do meio da janela
-    local frame = Instance.new("Frame")
+    -- CanvasGroup raiz: abrir/fechar anima so o GroupTransparency da janela.
+    -- assim nenhum componente tem a transparencia individual mexida (sem bug de
+    -- elemento que "nao volta" depois de fechar e abrir).
+    local frame = Instance.new("CanvasGroup")
     frame.Name = "Window"
     frame.AnchorPoint = Vector2.new(0.5, 0.5)
     frame.Size = UDim2.fromOffset(width, height)
@@ -57,6 +60,7 @@ function Window.new(config)
     frame.BackgroundColor3 = theme.background.color
     frame.BackgroundTransparency = 0
     frame.BorderSizePixel = 0
+    frame.GroupTransparency = 1
     frame.Parent = gui
 
     local win_scale = Instance.new("UIScale")
@@ -375,7 +379,7 @@ function Window:select_tab(target, instant)
     return self._tabs[index].page
 end
 
--- abertura: mola de escala + fade + titulo deslizando + onda de bolinhas
+-- abertura: fade da janela inteira via CanvasGroup + mola de escala + titulo + onda
 function Window:show()
     if self.state == "open" or self.state == "opening" then
         return
@@ -386,9 +390,13 @@ function Window:show()
     self.state = "opening"
     self.gui.Enabled = true
 
-    local items = anim.collect(self.frame, self.background.layer)
-    anim.set_items(items, 1)
-    anim.fade(items, anim.info.fade_in, nil, 0.02)
+    -- fade unico no grupo: componentes nunca ficam com transparencia presa
+    self.frame.GroupTransparency = 1
+    TweenService:Create(
+        self.frame,
+        TweenInfo.new(0.3, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+        { GroupTransparency = 0 }
+    ):Play()
 
     self.title.Position = UDim2.new(0, self._title_rest.X.Offset - 14, 0.5, 0)
     task.delay(0.1, function()
@@ -410,7 +418,7 @@ function Window:show()
     end)
 end
 
--- fechamento: mola para dentro + fade geral (inclui componentes)
+-- fechamento: fade da janela inteira + mola para dentro
 function Window:hide(callback)
     if self.state == "closed" or self.state == "closing" then
         return
@@ -423,8 +431,11 @@ function Window:hide(callback)
     self.background:freeze(true)
     self.background:tween_master(0, 0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 
-    local items = anim.collect(self.frame, self.background.layer)
-    anim.fade(items, anim.info.fade_out, 1, 0)
+    TweenService:Create(
+        self.frame,
+        TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+        { GroupTransparency = 1 }
+    ):Play()
 
     self._scale_spring:to(CLOSE_TO)
 
@@ -433,6 +444,7 @@ function Window:hide(callback)
             return
         end
         self.state = "closed"
+        self.frame.GroupTransparency = 1
         self.gui.Enabled = false
         if self._destroy_after then
             self:destroy()

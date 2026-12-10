@@ -169,6 +169,17 @@ function anim.enter(root, delay)
     local items = anim.collect(root)
     anim.set_items(items, 1)
     anim.fade(items, anim.info.enter, nil, delay or 0)
+
+    -- rede de seguranca: se algum tween for interrompido (fechar/abrir rapido),
+    -- devolve todo mundo para a transparencia de repouso no final
+    task.delay((delay or 0) + 0.55, function()
+        for _, it in ipairs(items) do
+            pcall(function()
+                it[1][it[2]] = it[3]
+            end)
+        end
+    end)
+
     return items
 end
 

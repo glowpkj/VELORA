@@ -1,4 +1,4 @@
 return {
-    version = "0.0.19",
-    notes = "aimbot do universal igual ao do duelo: renderstep, modo toggle, sempre ativo, mira em bots/NPCs",
+    version = "0.0.20",
+    notes = "fade da janela via canvasgroup (nao trava mais transparencia de componente ao abrir/fechar) e rede de seguranca na entrada das linhas",
 }
