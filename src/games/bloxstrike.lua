@@ -466,6 +466,48 @@ local function mark_spawn_teammates()
     end)
 end
 
+local function find_player(model)
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player.Character == model then
+            return player
+        end
+    end
+
+    local by_name = Players:FindFirstChild(model.Name)
+    if by_name and by_name:IsA("Player") then
+        return by_name
+    end
+
+    return nil
+end
+
+local function team_of(player)
+    if not player then
+        return nil
+    end
+
+    local team = player.Team
+    if team then
+        local name = string.lower(team.Name)
+        if string.find(name, "counter", 1, true) then
+            return "ct"
+        end
+        if string.find(name, "terror", 1, true) then
+            return "t"
+        end
+
+        local color = team.TeamColor and team.TeamColor.Color
+        if color then
+            local matched = match_color(color)
+            if matched then
+                return matched.name
+            end
+        end
+    end
+
+    return nil
+end
+
 local function is_teammate(model, c)
     if not CONFIG.team_check then
         return false
@@ -473,14 +515,31 @@ local function is_teammate(model, c)
 
     c = c or get_cache(model, os.clock())
 
-    local my_team = get_local_team_name()
-    if my_team and c.highlight then
+    -- 1. Teams do Roblox (mais confiavel quando existe)
+    local my_team = team_of(local_player)
+    local other_team = team_of(find_player(model))
+    if my_team and other_team then
+        return my_team == other_team
+    end
+
+    -- 2. cor do Highlight
+    local my_highlight_team = get_local_team_name()
+    if my_highlight_team and c.highlight then
         local team = classify(c.highlight)
-        if team and team.name == my_team then
-            return true
+        if team then
+            return team.name == my_highlight_team
         end
     end
 
+    -- 3. atributo CharacterName do model (mesmo personagem/time)
+    local my_character = local_player.Character
+    local my_role = my_character and my_character:GetAttribute("CharacterName")
+    local role = model:GetAttribute("CharacterName")
+    if my_role ~= nil and role ~= nil and my_role ~= "" and role ~= "" then
+        return my_role == role
+    end
+
+    -- 4. nasceu perto no respawn (ultimo recurso)
     return spawn_team[model.Name] == true
 end
 
@@ -782,7 +841,10 @@ local function build_ui()
     })
 end
 
-pcall(build_ui)
+local ok_ui, err_ui = pcall(build_ui)
+if not ok_ui then
+    warn("ui falhou:", err_ui)
+end
 
 local esp_connection = RunService.Heartbeat:Connect(function(dt)
     local ok, err = pcall(update_esp, dt)

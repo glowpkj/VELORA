@@ -21,14 +21,20 @@ if type(registry) ~= "table" then
 end
 
 local V = {
-    version = "0.2.0",
+    version = "0.2.1",
     theme = theme,
     util = util,
     window = window,
     components = {
-        toggle = toggle,
-        keybind = keybind,
-        slider = slider,
+        toggle = function(parent, config)
+            return toggle.new(parent, config)
+        end,
+        keybind = function(parent, config)
+            return keybind.new(parent, config)
+        end,
+        slider = function(parent, config)
+            return slider.new(parent, config)
+        end,
     },
 }
 
