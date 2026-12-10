@@ -1,0 +1,12 @@
+# dependencias e artefatos locais
+node_modules/
+dist/
+build/
+bin/
+obj/
+.env
+.env.*
+!.env.example
+*.log
+Thumbs.db
+.DS_Store
