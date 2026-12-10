@@ -1,4 +1,4 @@
 return {
-    version = "0.0.7",
-    notes = "background interativo e janela refeita, tema com efeito de luz no cursor",
+    version = "0.0.8",
+    notes = "RightShift abre/fecha a interface, V.toggle e V.set_toggle_key na lib",
 }

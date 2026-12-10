@@ -3,9 +3,12 @@
 --       local win = V.open({ title = "Meu jogo" })
 --
 -- ao carregar, se nada estiver aberto, a janela padrao ja sobe ativa.
+-- RightShift abre/fecha a interface. trocar com V.set_toggle_key(Enum.KeyCode.X).
 
 local genv = (getgenv and getgenv()) or _G
 local req = genv.VELORA.require
+
+local UserInputService = game:GetService("UserInputService")
 
 local theme = req("src/lib/velora/theme.lua")
 local util = req("src/lib/velora/util.lua")
@@ -21,7 +24,7 @@ if type(registry) ~= "table" then
 end
 
 local V = {
-    version = "0.2.1",
+    version = "0.2.2",
     theme = theme,
     util = util,
     window = window,
@@ -70,6 +73,41 @@ function V.close()
 end
 
 V.destroy = V.close
+
+-- tecla de abrir/fechar a interface (padrao: RightShift)
+registry.toggle_key = registry.toggle_key or Enum.KeyCode.RightShift
+
+function V.toggle()
+    local current = registry.current
+    if not current then
+        return
+    end
+    if current.gui.Enabled then
+        current:hide()
+    else
+        current:show()
+    end
+end
+
+function V.set_toggle_key(key)
+    registry.toggle_key = key
+end
+
+if registry.input_conn then
+    pcall(function() registry.input_conn:Disconnect() end)
+end
+registry.input_conn = UserInputService.InputBegan:Connect(function(input)
+    if input.KeyCode ~= registry.toggle_key then
+        return
+    end
+    local ok, focused = pcall(function()
+        return UserInputService:GetFocusedTextBox()
+    end)
+    if ok and focused then
+        return
+    end
+    V.toggle()
+end)
 
 if not registry.current then
     V.open({})
