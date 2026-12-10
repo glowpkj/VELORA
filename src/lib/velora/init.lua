@@ -10,6 +10,7 @@ local req = genv.VELORA.require
 local theme = req("src/lib/velora/theme.lua")
 local util = req("src/lib/velora/util.lua")
 local window = req("src/lib/velora/window.lua")
+local toggle = req("src/lib/velora/components/toggle.lua")
 
 local registry = genv.__VELORA_UI
 if type(registry) ~= "table" then
@@ -22,6 +23,9 @@ local V = {
     theme = theme,
     util = util,
     window = window,
+    components = {
+        toggle = toggle,
+    },
 }
 
 local function close_current()

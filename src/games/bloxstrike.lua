@@ -1,17 +1,14 @@
 --[[
-    VELORA handler: BloxStrike ESP
+    VELORA handler: BloxStrike
 
-    alvo por Highlight do jogo (OutlineColor ou FillColor):
-        0, 75, 200    -> contra-terrorista (azul)
-        255, 220, 50  -> terrorista (amarelo)
-
-    box: contorno real do personagem, projetado parte por parte.
-    snapline: linha do centro inferior da tela ate a base da box.
-    wallhack: Highlight proprio "velorahigh", sempre visivel, separado do do jogo.
+    frontend: janela + toggles da biblioteca VELORA (src/lib/velora).
+    ESP: box (silhueta por parte), snapline, wallhack "velorahigh".
+    Aimbot: so na cabeca, ativa enquanto segura LeftAlt, so inimigos, FOV e parede checados.
 ]]
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local local_player = Players.LocalPlayer
@@ -31,6 +28,17 @@ local CONFIG = {
     smooth_speed = 22,
     parts_refresh = 0.75,
     offscreen_margin = 320,
+
+    esp_box = true,
+    esp_snap = true,
+    wallhack = true,
+
+    aimbot = true,
+    aim_key = Enum.KeyCode.LeftAlt,
+    aim_fov = 150,
+    aim_smooth = 0.3,
+    aim_wall_check = true,
+    aim_max_distance = 700,
 }
 
 local TEAMS = {
@@ -70,7 +78,6 @@ local CORNERS = {
     Vector3.new(-0.5, 0.5, 0.5), Vector3.new(0.5, 0.5, 0.5),
 }
 
--- cache por personagem: highlight, humanoid e lista de partes (refresh periodico)
 local cache = {}
 
 local function get_cache(model, now)
@@ -104,7 +111,6 @@ local function get_cache(model, now)
     return c
 end
 
--- contorno real: uniao da projecao dos 8 cantos de cada parte
 local function project_model(camera, parts)
     local min_x, min_y = math.huge, math.huge
     local max_x, max_y = -math.huge, -math.huge
@@ -222,7 +228,6 @@ local function draw_box(entry, color, rect)
     end
 end
 
--- wallhack proprio, sem tocar no Highlight original do jogo
 local function ensure_wallhack(c, model, color)
     local highlight = c.wallhack
     if highlight and not highlight.Parent then
@@ -291,7 +296,7 @@ end
 local pool = {}
 local first_error_shown = false
 
-local function update(dt)
+local function update_esp(dt)
     local camera = Workspace.CurrentCamera
     if not camera then
         return
@@ -319,9 +324,14 @@ local function update(dt)
 
         if team then
             seen[model] = true
-            ensure_wallhack(c, model, team.color)
 
-            if drawing_ok then
+            if CONFIG.wallhack then
+                ensure_wallhack(c, model, team.color)
+            else
+                remove_wallhack(c)
+            end
+
+            if drawing_ok and (CONFIG.esp_box or CONFIG.esp_snap) then
                 if not entry then
                     entry = create_entry()
                     pool[model] = entry
@@ -331,28 +341,43 @@ local function update(dt)
                     local target = project_model(camera, c.parts)
                     if target then
                         entry.rect = smooth_rect(entry.rect, target, alpha)
-                        draw_box(entry, team.color, entry.rect)
-                        entry.snap.From = snap_origin
-                        entry.snap.To = Vector2.new(
-                            (entry.rect.min_x + entry.rect.max_x) / 2,
-                            entry.rect.max_y
-                        )
-                        entry.snap.Color = team.color
-                        entry.snap.Visible = true
-                    else
+
+                        if CONFIG.esp_box then
+                            draw_box(entry, team.color, entry.rect)
+                        else
+                            for _, line in ipairs(entry.box) do
+                                line.Visible = false
+                            end
+                        end
+
+                        if CONFIG.esp_snap and entry.snap then
+                            entry.snap.From = snap_origin
+                            entry.snap.To = Vector2.new(
+                                (entry.rect.min_x + entry.rect.max_x) / 2,
+                                entry.rect.max_y
+                            )
+                            entry.snap.Color = team.color
+                            entry.snap.Visible = true
+                        elseif entry.snap then
+                            entry.snap.Visible = false
+                        end
+                    elseif entry then
                         hide_entry(entry)
                     end
-                else
+                elseif entry then
                     hide_entry(entry)
                 end
+            elseif entry then
+                hide_entry(entry)
             end
         elseif entry then
-            hide_entry(entry)
-            remove_wallhack(c)
             destroy_entry(entry)
             pool[model] = nil
-        else
-            remove_wallhack(c)
+            if cache[model] then
+                remove_wallhack(cache[model])
+            end
+        elseif cache[model] then
+            remove_wallhack(cache[model])
         end
     end
 
@@ -374,12 +399,174 @@ local function update(dt)
     end
 end
 
-local connection = RunService.Heartbeat:Connect(function(dt)
-    local ok, err = pcall(update, dt)
+-- aimbot: cabeca, segurando aim_key, so inimigos
+local aim_params = RaycastParams.new()
+aim_params.FilterType = Enum.RaycastFilterType.Exclude
+aim_params.IgnoreWater = true
+
+local local_team = { name = nil, at = 0 }
+
+local function get_local_team_name()
+    local now = os.clock()
+    if now - local_team.at < 1 then
+        return local_team.name
+    end
+
+    local_team.at = now
+    local_team.name = nil
+
+    local character = local_player.Character
+    if character then
+        local highlight = character:FindFirstChildWhichIsA("Highlight", true)
+        if highlight then
+            local team = classify(highlight)
+            if team then
+                local_team.name = team.name
+            end
+        end
+    end
+
+    return local_team.name
+end
+
+local function can_see(camera, character, target_pos)
+    local filter = { character }
+    if local_player.Character then
+        filter[#filter + 1] = local_player.Character
+    end
+    aim_params.FilterDescendantsInstances = filter
+
+    local origin = camera.CFrame.Position
+    local result = Workspace:Raycast(origin, target_pos - origin, aim_params)
+    return result == nil or result.Instance:IsDescendantOf(character)
+end
+
+local function find_head_target(camera)
+    local viewport = camera.ViewportSize
+    local center = Vector2.new(viewport.X / 2, viewport.Y / 2)
+    local eye = camera.CFrame.Position
+    local my_team = get_local_team_name()
+
+    local best_pos, best_score = nil, CONFIG.aim_fov
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= local_player then
+            local character = player.Character
+            if character and character.Parent then
+                local humanoid = character:FindFirstChildWhichIsA("Humanoid", true)
+                if humanoid and humanoid.Health > 0 then
+                    local head = character:FindFirstChild("Head")
+                    if head and head:IsA("BasePart") then
+                        local skip = false
+
+                        if my_team then
+                            local highlight = character:FindFirstChildWhichIsA("Highlight", true)
+                            local team = highlight and classify(highlight)
+                            if team and team.name == my_team then
+                                skip = true
+                            end
+                        end
+
+                        if not skip then
+                            local head_pos = head.Position
+                            if (head_pos - eye).Magnitude <= CONFIG.aim_max_distance then
+                                local screen, on_screen = camera:WorldToViewportPoint(head_pos)
+                                if on_screen and screen.Z > 0 then
+                                    local score = (Vector2.new(screen.X, screen.Y) - center).Magnitude
+                                    if score <= best_score then
+                                        if not CONFIG.aim_wall_check
+                                            or can_see(camera, character, head_pos) then
+                                            best_pos = head_pos
+                                            best_score = score
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    return best_pos
+end
+
+local function update_aim(dt)
+    if not CONFIG.aimbot then
+        return
+    end
+    if not UserInputService:IsKeyDown(CONFIG.aim_key) then
+        return
+    end
+
+    local camera = Workspace.CurrentCamera
+    if not camera then
+        return
+    end
+
+    local head_pos = find_head_target(camera)
+    if not head_pos then
+        return
+    end
+
+    local goal = CFrame.lookAt(camera.CFrame.Position, head_pos)
+    local alpha = math.clamp(CONFIG.aim_smooth * (dt * 60), 0.08, 1)
+    camera.CFrame = camera.CFrame:Lerp(goal, alpha)
+end
+
+-- frontend da biblioteca VELORA
+local function build_ui()
+    local ctx = getgenv().VELORA
+    if not ctx or not ctx.require then
+        return
+    end
+
+    local V = ctx.require("src/lib/velora/init.lua")
+    local win = V.open({ title = "VELORA - BloxStrike" })
+    V.util.list(win.content, 6)
+
+    V.components.toggle(win.content, {
+        name = "ESPBox",
+        text = "ESP caixa",
+        default = CONFIG.esp_box,
+        on_change = function(value) CONFIG.esp_box = value end,
+    })
+
+    V.components.toggle(win.content, {
+        name = "ESPSnap",
+        text = "Snapline",
+        default = CONFIG.esp_snap,
+        on_change = function(value) CONFIG.esp_snap = value end,
+    })
+
+    V.components.toggle(win.content, {
+        name = "Wallhack",
+        text = "Wallhack (velorahigh)",
+        default = CONFIG.wallhack,
+        on_change = function(value) CONFIG.wallhack = value end,
+    })
+
+    V.components.toggle(win.content, {
+        name = "Aimbot",
+        text = "Aimbot cabeca (LeftAlt)",
+        default = CONFIG.aimbot,
+        on_change = function(value) CONFIG.aimbot = value end,
+    })
+end
+
+pcall(build_ui)
+
+local esp_connection = RunService.Heartbeat:Connect(function(dt)
+    local ok, err = pcall(update_esp, dt)
     if not ok and not first_error_shown then
         first_error_shown = true
         warn("[VELORA:bloxstrike] erro no esp:", err)
     end
+end)
+
+RunService:BindToRenderStep("VELORA_BLOXSTRIKE_AIM", Enum.RenderPriority.Camera.Value + 1, function(dt)
+    pcall(update_aim, dt)
 end)
 
 task.delay(2, function()
@@ -398,7 +585,10 @@ task.delay(2, function()
 end)
 
 local function cleanup()
-    connection:Disconnect()
+    esp_connection:Disconnect()
+    pcall(function()
+        RunService:UnbindFromRenderStep("VELORA_BLOXSTRIKE_AIM")
+    end)
     for model, entry in pairs(pool) do
         destroy_entry(entry)
         pool[model] = nil
@@ -406,6 +596,13 @@ local function cleanup()
     for model, c in pairs(cache) do
         remove_wallhack(c)
         cache[model] = nil
+    end
+    local ctx = getgenv().VELORA
+    if ctx and ctx.require then
+        pcall(function()
+            local V = ctx.require("src/lib/velora/init.lua")
+            V.close()
+        end)
     end
     getgenv().__VELORA_BLOXSTRIKE_ESP = nil
 end

@@ -1,4 +1,4 @@
 return {
-    version = "0.0.2",
-    notes = "ESP v4: cache de partes, filtro offscreen, wallhack velorahigh otimizado",
+    version = "0.0.3",
+    notes = "aimbot head (LeftAlt) + UI da biblioteca no handler BloxStrike; componente toggle na lib",
 }

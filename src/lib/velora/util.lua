@@ -32,4 +32,12 @@ function util.centered(width, height)
     return UDim2.new(0.5, -width / 2, 0.5, -height / 2)
 end
 
+function util.list(parent, padding)
+    local layout = Instance.new("UIListLayout")
+    layout.Padding = UDim.new(0, padding or 6)
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
+    layout.Parent = parent
+    return layout
+end
+
 return util
