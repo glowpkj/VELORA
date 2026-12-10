@@ -1,4 +1,4 @@
 return {
-    version = "0.0.24",
-    notes = "debug: loader mostra game id e script escolhido; blade ball marca masmorras e imprime status da bola/hitbox no console",
+    version = "0.0.25",
+    notes = "lib: frame das abas a esquerda e frame de conteudo a direita (bolinhas/hover dentro). blade ball: varredura do caminho da bola (sem atravessar a hitbox), bola real mais proxima e fallbacks de clique",
 }

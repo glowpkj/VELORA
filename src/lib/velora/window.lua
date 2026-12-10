@@ -70,9 +70,6 @@ function Window.new(config)
     util.corner(frame, radius)
     util.stroke(frame, theme.colors.line, theme.transparency.stroke, 1)
 
-    -- background interativo: so no corpo (abaixo do header), sem capturar input
-    local background = Background.new(frame, theme.background, radius, header_height, width, height)
-
     local header = Instance.new("Frame")
     header.Name = "Header"
     header.Size = UDim2.new(1, 0, 0, header_height)
@@ -133,26 +130,69 @@ function Window.new(config)
     body.ZIndex = 3
     body.Parent = frame
 
-    -- abas: coluna a esquerda do corpo
+    -- abas: frame proprio a esquerda do corpo
     local tab_width = theme.size.tab_width or 132
+    local gap = 10
+
+    local tab_panel = Instance.new("Frame")
+    tab_panel.Name = "TabPanel"
+    tab_panel.Size = UDim2.new(0, tab_width, 1, -padding * 2)
+    tab_panel.Position = UDim2.fromOffset(padding, padding)
+    tab_panel.BackgroundColor3 = theme.colors.header
+    tab_panel.BackgroundTransparency = 0.5
+    tab_panel.BorderSizePixel = 0
+    tab_panel.ZIndex = 3
+    tab_panel.Parent = body
+    util.corner(tab_panel, radius)
+    util.stroke(tab_panel, theme.colors.line, 0.7, 1)
 
     local tab_bar = Instance.new("Frame")
     tab_bar.Name = "Tabs"
-    tab_bar.Size = UDim2.new(0, tab_width, 1, -padding * 2)
-    tab_bar.Position = UDim2.fromOffset(padding, padding)
+    tab_bar.Size = UDim2.fromScale(1, 1)
     tab_bar.BackgroundTransparency = 1
     tab_bar.BorderSizePixel = 0
     tab_bar.ZIndex = 3
-    tab_bar.Parent = body
+    tab_bar.Parent = tab_panel
     util.list(tab_bar, 4)
+
+    local tab_pad = Instance.new("UIPadding")
+    tab_pad.PaddingTop = UDim.new(0, 8)
+    tab_pad.PaddingBottom = UDim.new(0, 8)
+    tab_pad.PaddingLeft = UDim.new(0, 8)
+    tab_pad.PaddingRight = UDim.new(0, 8)
+    tab_pad.Parent = tab_bar
+
+    -- frame de conteudo: bolinhas/hover vivem aqui, paginas por cima
+    local content_panel = Instance.new("Frame")
+    content_panel.Name = "ContentPanel"
+    content_panel.Size = UDim2.new(1, -(padding * 2 + tab_width + gap), 1, -padding * 2)
+    content_panel.Position = UDim2.fromOffset(padding + tab_width + gap, padding)
+    content_panel.BackgroundColor3 = theme.background.color
+    content_panel.BackgroundTransparency = 0
+    content_panel.BorderSizePixel = 0
+    content_panel.ClipsDescendants = true
+    content_panel.ZIndex = 1
+    content_panel.Parent = body
+    util.corner(content_panel, radius)
+    util.stroke(content_panel, theme.colors.line, 0.7, 1)
+
+    local background = Background.new(
+        content_panel,
+        theme.background,
+        radius,
+        0,
+        width - (padding * 2 + tab_width + gap),
+        height - header_height - padding * 2
+    )
 
     local content = Instance.new("Frame")
     content.Name = "Content"
-    content.Size = UDim2.new(1, -(padding * 3 + tab_width), 1, -padding * 2)
-    content.Position = UDim2.fromOffset(padding + tab_width + padding, padding)
+    content.Position = UDim2.fromOffset(12, 12)
+    content.Size = UDim2.new(1, -24, 1, -24)
     content.BackgroundTransparency = 1
     content.BorderSizePixel = 0
-    content.Parent = body
+    content.ZIndex = 3
+    content.Parent = content_panel
 
     local self = setmetatable({
         gui = gui,
@@ -160,7 +200,9 @@ function Window.new(config)
         header = header,
         title = title,
         body = body,
+        tab_panel = tab_panel,
         tab_bar = tab_bar,
+        content_panel = content_panel,
         content = content,
         background = background,
         config = config,
@@ -289,6 +331,7 @@ function Window:tab(name)
     page.BackgroundTransparency = 1
     page.BorderSizePixel = 0
     page.GroupTransparency = 0
+    page.ZIndex = 3
     page.Visible = false
     page.Parent = self.content
     util.list(page, 6)
