@@ -1,4 +1,4 @@
 return {
-    version = "0.0.13",
-    notes = "notify do loader aceita entrada universal sem quebrar (entry nil)",
+    version = "0.0.14",
+    notes = "loader limpa a execucao anterior inteira (handlers, drawings, highlights e UI) antes de rodar",
 }

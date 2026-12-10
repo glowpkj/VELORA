@@ -897,6 +897,11 @@ local function cleanup()
         end)
     end
     getgenv().__VELORA_BLOXSTRIKE_ESP = nil
+    if type(getgenv().__VELORA_CLEANUPS) == "table" then
+        getgenv().__VELORA_CLEANUPS.bloxstrike = nil
+    end
 end
 
 getgenv().__VELORA_BLOXSTRIKE_ESP = cleanup
+getgenv().__VELORA_CLEANUPS = getgenv().__VELORA_CLEANUPS or {}
+getgenv().__VELORA_CLEANUPS.bloxstrike = cleanup

@@ -699,6 +699,11 @@ local function cleanup()
         end)
     end
     getgenv().__VELORA_UNIVERSAL_CLEANUP = nil
+    if type(getgenv().__VELORA_CLEANUPS) == "table" then
+        getgenv().__VELORA_CLEANUPS.universal = nil
+    end
 end
 
 getgenv().__VELORA_UNIVERSAL_CLEANUP = cleanup
+getgenv().__VELORA_CLEANUPS = getgenv().__VELORA_CLEANUPS or {}
+getgenv().__VELORA_CLEANUPS.universal = cleanup

@@ -11,7 +11,7 @@
 
 local CONFIG = {
     name = "VELORA",
-    version = "0.0.13",
+    version = "0.0.14",
     raw = "https://raw.githubusercontent.com/glowpkj/VELORA/main/",
     manifest_path = "games.lua",
     version_path = "version.lua",
@@ -117,6 +117,50 @@ local function describe_error(e)
     end
 
     return text
+end
+
+-- limpa tudo que a execucao anterior deixou: conexoes dos handlers, drawings, highlights e UI
+local function cleanup_previous()
+    local registry = genv.__VELORA_CLEANUPS
+    if type(registry) == "table" then
+        for _, fn in pairs(registry) do
+            if type(fn) == "function" then
+                pcall(fn)
+            end
+        end
+    end
+    genv.__VELORA_CLEANUPS = {}
+
+    for _, key in ipairs({ "__VELORA_BLOXSTRIKE_ESP", "__VELORA_UNIVERSAL_CLEANUP" }) do
+        local fn = genv[key]
+        if type(fn) == "function" then
+            pcall(fn)
+        end
+        genv[key] = nil
+    end
+
+    -- fecha qualquer janela da lib que tenha sobrado na tela
+    pcall(function()
+        local parents = {}
+        local ok_hui, hui = pcall(function() return gethui() end)
+        if ok_hui and typeof(hui) == "Instance" then
+            parents[#parents + 1] = hui
+        end
+        parents[#parents + 1] = game:GetService("CoreGui")
+        local players = game:GetService("Players")
+        if players.LocalPlayer then
+            parents[#parents + 1] = players.LocalPlayer:FindFirstChild("PlayerGui")
+        end
+        for _, parent in ipairs(parents) do
+            if parent then
+                for _, child in ipairs(parent:GetChildren()) do
+                    if child.Name == "VELORA_UI" then
+                        child:Destroy()
+                    end
+                end
+            end
+        end
+    end)
 end
 
 local function parse_version_parts(v)
@@ -285,6 +329,9 @@ local info = identify_game()
 local manifest = load_manifest()
 local entry, matched_by = resolve_entry(manifest, info)
 local scripts = normalize_scripts(entry)
+
+-- usa o genv.VELORA antigo (modulos ja em cache) antes de recriar o contexto
+cleanup_previous()
 
 genv.VELORA = {
     name = CONFIG.name,
