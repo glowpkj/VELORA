@@ -37,6 +37,7 @@ local CONFIG = {
     health_esp = true,
     wallhack = true,
     team_check = true,
+    esp_bots = true,
 
     aimbot = true,
     aim_key = Enum.KeyCode.LeftAlt,
@@ -315,21 +316,311 @@ local function remove_wallhack(c)
     end
 end
 
-local function collect_characters()
-    local map = {}
-    for _, player in ipairs(Players:GetPlayers()) do
-        if player ~= local_player then
-            local character = player.Character
-            if character and character.Parent and character:IsA("Model") then
-                map[character] = player
+-- ---------------------------------------------------------------------------
+-- scanner profundo: acha corpo, cabeca e vida de jogadores e bots em qualquer
+-- canto do workspace (pasta de personagens, character do player, NPC solto).
+-- varredura completa a cada 3s + registro instantaneo via DescendantAdded.
+-- ---------------------------------------------------------------------------
+
+local CHARACTER_FOLDERS = {
+    Characters = true,
+    PlayersCharacters = true,
+    PlayerCharacters = true,
+    Bots = true,
+    NPCs = true,
+    Npcs = true,
+    Enemies = true,
+    Monsters = true,
+    Mobs = true,
+    Entities = true,
+    Dummies = true,
+    Units = true,
+}
+
+local HEALTH_ATTRS = {
+    "Health", "health", "HP", "Hp", "hp", "Vida", "vida", "Life", "life",
+    "CurrentHealth", "currentHealth", "HealthValue",
+}
+local MAXHEALTH_ATTRS = {
+    "MaxHealth", "maxHealth", "MaxHP", "MaxHp", "maxHp", "MaxVida", "maxVida",
+    "MaxLife", "maxLife", "MaxHealthValue",
+}
+local HEALTH_OBJECTS = { "Health", "health", "HP", "Hp", "hp", "Vida", "vida", "Life" }
+local MAXHEALTH_OBJECTS = {
+    "MaxHealth", "maxHealth", "MaxHP", "MaxHp", "maxHp", "MaxVida", "maxVida", "MaxLife",
+}
+
+local function find_head_part(model)
+    local head = model:FindFirstChild("Head")
+    if head and head:IsA("BasePart") then
+        return head
+    end
+
+    for _, descendant in ipairs(model:GetDescendants()) do
+        if descendant:IsA("BasePart") then
+            local name = descendant.Name:lower()
+            if name == "head" or name:find("head", 1, true) then
+                return descendant
             end
         end
     end
-    return map
+
+    return nil
+end
+
+local function attr_number(container, names)
+    for _, name in ipairs(names) do
+        local value = container:GetAttribute(name)
+        if type(value) == "number" then
+            return value
+        end
+    end
+    return nil
+end
+
+local function child_number(container, names)
+    for _, name in ipairs(names) do
+        local object = container:FindFirstChild(name, true)
+        if object and (object:IsA("NumberValue") or object:IsA("IntValue")) then
+            return object.Value
+        end
+    end
+    return nil
+end
+
+local function find_player_for_model(model)
+    local by_character = Players:GetPlayerFromCharacter(model)
+    if by_character then
+        return by_character
+    end
+
+    local owner_id = model:GetAttribute("UserId")
+        or model:GetAttribute("userid")
+        or model:GetAttribute("PlayerId")
+        or model:GetAttribute("playerId")
+        or model:GetAttribute("OwnerId")
+        or model:GetAttribute("ownerId")
+    if type(owner_id) == "number" then
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player.UserId == owner_id then
+                return player
+            end
+        end
+    end
+
+    local candidates = {
+        model.Name,
+        model:GetAttribute("PlayerName") or model:GetAttribute("playerName"),
+        model:GetAttribute("Username") or model:GetAttribute("username"),
+        model:GetAttribute("Owner") or model:GetAttribute("owner"),
+        model:GetAttribute("DisplayName") or model:GetAttribute("displayName"),
+        model.Parent and model.Parent.Name or nil,
+    }
+
+    for _, candidate in ipairs(candidates) do
+        if type(candidate) == "string" and candidate ~= "" then
+            for _, player in ipairs(Players:GetPlayers()) do
+                if player.Name == candidate or player.DisplayName == candidate then
+                    return player
+                end
+            end
+        end
+    end
+
+    return nil
+end
+
+local function is_own_character(model)
+    local character = local_player.Character
+    if character and (model == character or model:IsDescendantOf(character)) then
+        return true
+    end
+
+    for _, folder_name in ipairs({ "PlayersCharacters", "Characters" }) do
+        local folder = Workspace:FindFirstChild(folder_name)
+        local own = folder and folder:FindFirstChild(local_player.Name)
+        if own and (own == model or model:IsDescendantOf(own)) then
+            return true
+        end
+    end
+
+    return find_player_for_model(model) == local_player
+end
+
+local function looks_like_character(model)
+    if model:FindFirstChildOfClass("Humanoid") then
+        return true
+    end
+
+    local parent = model.Parent
+    if not parent or not CHARACTER_FOLDERS[parent.Name] then
+        return false
+    end
+
+    if not find_head_part(model) then
+        return false
+    end
+
+    for _, child in ipairs(model:GetChildren()) do
+        if child:IsA("BasePart") then
+            local name = child.Name:lower()
+            if name == "torso" or name == "body" or name == "chest"
+                or name:find("torso", 1, true) or name:find("upper", 1, true)
+                or name:find("lower", 1, true) then
+                return true
+            end
+        end
+    end
+
+    return false
+end
+
+local registry = {}
+local sweep_at = -math.huge
+local SWEEP_INTERVAL = 3
+
+local function has_registered_ancestor(model, found)
+    local parent = model.Parent
+    while parent do
+        if parent:IsA("Model") and found[parent] ~= nil then
+            return true
+        end
+        parent = parent.Parent
+    end
+    return false
+end
+
+local function register_model(model, player, found)
+    if not model or not model.Parent or not model:IsA("Model") then
+        return
+    end
+    if found[model] ~= nil or has_registered_ancestor(model, found) then
+        return
+    end
+    if is_own_character(model) or not looks_like_character(model) then
+        return
+    end
+    found[model] = player or false
+end
+
+local function sweep_workspace()
+    local found = {}
+    for _, descendant in ipairs(Workspace:GetDescendants()) do
+        if descendant:IsA("Model") then
+            local humanoid = descendant:FindFirstChildOfClass("Humanoid")
+            local parent = descendant.Parent
+            local in_folder = parent and CHARACTER_FOLDERS[parent.Name]
+            if humanoid or (in_folder and find_head_part(descendant)) then
+                register_model(descendant, find_player_for_model(descendant), found)
+            end
+        end
+    end
+    registry = found
+    sweep_at = os.clock()
+end
+
+local function get_targets()
+    local now = os.clock()
+    if (now - sweep_at) > SWEEP_INTERVAL then
+        sweep_workspace()
+    end
+
+    for model in pairs(registry) do
+        if not model.Parent then
+            registry[model] = nil
+        end
+    end
+
+    return registry
+end
+
+local scan_conn = Workspace.DescendantAdded:Connect(function(instance)
+    local model
+    if instance:IsA("Humanoid") then
+        model = instance.Parent
+    elseif instance:IsA("Model") then
+        model = instance
+    end
+    if not model or not model:IsA("Model") or registry[model] ~= nil then
+        return
+    end
+    if not model.Parent then
+        return
+    end
+    if not model:FindFirstChildOfClass("Humanoid") and not looks_like_character(model) then
+        return
+    end
+    if is_own_character(model) then
+        return
+    end
+    registry[model] = find_player_for_model(model) or false
+end)
+
+local function read_health(model, c, player)
+    local hp = attr_number(model, HEALTH_ATTRS)
+    local max_hp = attr_number(model, MAXHEALTH_ATTRS)
+
+    local humanoid = c and c.humanoid
+    if hp == nil and humanoid then
+        hp = humanoid.Health
+    end
+    if max_hp == nil and humanoid then
+        max_hp = humanoid.MaxHealth
+    end
+
+    if hp == nil then
+        hp = child_number(model, HEALTH_OBJECTS)
+    end
+    if max_hp == nil then
+        max_hp = child_number(model, MAXHEALTH_OBJECTS)
+    end
+
+    if (hp == nil or max_hp == nil) and player then
+        local stats = player:FindFirstChild("leaderstats")
+        if stats then
+            if hp == nil then
+                hp = child_number(stats, HEALTH_OBJECTS)
+            end
+            if max_hp == nil then
+                max_hp = child_number(stats, MAXHEALTH_OBJECTS)
+            end
+        end
+    end
+
+    if hp == nil then
+        return nil, nil
+    end
+    if max_hp == nil or max_hp <= 0 then
+        max_hp = math.max(hp, 100)
+    end
+
+    return math.clamp(hp, 0, max_hp), max_hp
+end
+
+local function is_dead(model, c, player)
+    if model:GetAttribute("Dead") == true
+        or model:GetAttribute("dead") == true
+        or model:GetAttribute("IsDead") == true then
+        return true
+    end
+
+    local hp = read_health(model, c, player)
+    return hp ~= nil and hp <= 0
+end
+
+local function display_name(model, player)
+    if player then
+        return player.DisplayName
+    end
+    local attr = model:GetAttribute("DisplayName") or model:GetAttribute("displayName")
+    if type(attr) == "string" and attr ~= "" then
+        return attr
+    end
+    return model.Name
 end
 
 local function same_team(player)
-    if not CONFIG.team_check then
+    if not CONFIG.team_check or not player then
         return false
     end
     local team = local_player.Team
@@ -354,14 +645,15 @@ local function update_esp(dt)
     local alpha = math.clamp(dt * CONFIG.smooth_speed, 0.2, 0.9)
     local seen = {}
 
-    for character, player in pairs(collect_characters()) do
+    for character, player in pairs(get_targets()) do
+        local owner = player or nil
         local c = get_cache(character, now)
-        local humanoid = c.humanoid
-        local alive = humanoid and humanoid.Health > 0
+        local dead = is_dead(character, c, owner)
+        local hp, max_hp = read_health(character, c, owner)
 
         local entry = pool[character]
 
-        if alive and not same_team(player) then
+        if (CONFIG.esp_bots or owner) and not dead and not same_team(owner) then
             seen[character] = true
 
             if CONFIG.wallhack then
@@ -406,14 +698,14 @@ local function update_esp(dt)
                                 (entry.rect.min_x + entry.rect.max_x) / 2,
                                 entry.rect.min_y - 20
                             )
-                            entry.name_text.Text = player.DisplayName
+                            entry.name_text.Text = display_name(character, owner)
                             entry.name_text.Visible = true
                         elseif entry.name_text then
                             entry.name_text.Visible = false
                         end
 
-                        if CONFIG.health_esp then
-                            draw_health(entry, entry.rect, humanoid.Health, math.max(humanoid.MaxHealth, 1))
+                        if CONFIG.health_esp and hp and max_hp then
+                            draw_health(entry, entry.rect, hp, max_hp)
                         else
                             if entry.hp_bg then entry.hp_bg.Visible = false end
                             if entry.hp_fill then entry.hp_fill.Visible = false end
@@ -490,148 +782,21 @@ local function own_model()
     return nil
 end
 
-local function resolve_player(model)
-    local by_name = Players:FindFirstChild(model.Name)
-    if by_name and by_name:IsA("Player") then
-        return by_name
-    end
-    for _, player in ipairs(Players:GetPlayers()) do
-        if player.Character == model then
-            return player
-        end
-    end
-    return nil
-end
-
--- bots/NPCs: models com Humanoid que nao pertencem a um Player
-local bot_scan = { models = {}, at = 0 }
-
-local function collect_bots()
-    local now = os.clock()
-    if (now - bot_scan.at) < 1 then
-        local models = bot_scan.models
-        for model in pairs(models) do
-            if not model.Parent then
-                models[model] = nil
-            end
-        end
-        return models
-    end
-    bot_scan.at = now
-
-    local models = {}
-    local function consider(model)
-        if model:IsA("Model")
-            and model.Parent
-            and model:FindFirstChildWhichIsA("Humanoid", true)
-            and not resolve_player(model) then
-            models[model] = true
-        end
-    end
-
-    for _, folder_name in ipairs({ "Characters", "PlayersCharacters", "Bots", "NPCs", "Enemies" }) do
-        local folder = Workspace:FindFirstChild(folder_name)
-        if folder then
-            for _, descendant in ipairs(folder:GetDescendants()) do
-                if descendant:IsA("Model") then
-                    consider(descendant)
-                end
-            end
-        end
-    end
-
-    for _, child in ipairs(Workspace:GetChildren()) do
-        if child:IsA("Model") then
-            consider(child)
-        elseif child:IsA("Folder") then
-            for _, inner in ipairs(child:GetChildren()) do
-                if inner:IsA("Model") then
-                    consider(inner)
-                end
-            end
-        end
-    end
-
-    bot_scan.models = models
-    return models
-end
-
--- pastas primeiro (jogos com boneco custom), depois player.Character.
--- bots entram quando CONFIG.aim_bots esta ligado.
+-- todos os alvos do scanner profundo (jogadores + bots), com dedupe por model
 local function for_each_target(callback)
-    local seen_model = {}
-    local seen_player = {}
-    local mine = local_player.Character
-    local my_name = local_player.Name
-
-    local function add(model, player)
-        if not model or not model.Parent or model == mine or seen_model[model] then
-            return
-        end
-        if model.Name == my_name or not model:IsA("Model") then
-            return
-        end
-        if player and seen_player[player] then
-            return
-        end
-        seen_model[model] = true
-        if player then
-            seen_player[player] = true
-        end
-        callback(model, player)
-    end
-
-    for _, folder_name in ipairs({ "Characters", "PlayersCharacters" }) do
-        local folder = Workspace:FindFirstChild(folder_name)
-        if folder then
-            for _, child in ipairs(folder:GetChildren()) do
-                local player = resolve_player(child)
-                if player and player ~= local_player then
-                    add(child, player)
-                end
-            end
-        end
-    end
-
-    for _, player in ipairs(Players:GetPlayers()) do
-        if player ~= local_player and player.Character then
-            add(player.Character, player)
-        end
-    end
-
-    if CONFIG.aim_bots then
-        for model in pairs(collect_bots()) do
-            add(model, nil)
-        end
+    for model, player in pairs(get_targets()) do
+        callback(model, player or nil)
     end
 end
 
-local function target_alive(model)
-    if model:GetAttribute("Dead") == true then
-        return false
-    end
-
-    local hp = model:GetAttribute("Health")
-    if type(hp) == "number" and hp <= 0 then
-        return false
-    end
-
+local function target_alive(model, player)
     local c = get_cache(model, os.clock())
-    if c.humanoid and c.humanoid.Health <= 0 then
-        return false
-    end
-
-    return true
+    return not is_dead(model, c, player)
 end
 
 local function head_position(model)
-    local head = model:FindFirstChild("Head")
-    if head and head:IsA("BasePart") then
-        return head.Position
-    end
-
-    head = model:FindFirstChild("Head", true)
-    if head and head:IsA("BasePart") then
+    local head = find_head_part(model)
+    if head then
         return head.Position
     end
 
@@ -684,7 +849,7 @@ local function find_head_target(camera)
     local best_pos, best_score = nil, CONFIG.aim_fov
 
     for_each_target(function(model, player)
-        if target_alive(model) and is_enemy(player) then
+        if (player or CONFIG.aim_bots) and target_alive(model, player) and is_enemy(player) then
             local pos = head_position(model)
             if pos and (pos - eye).Magnitude <= CONFIG.aim_max_distance then
                 local screen, on_screen = camera:WorldToViewportPoint(pos)
@@ -965,6 +1130,13 @@ local function build_ui()
         on_change = function(value) CONFIG.team_check = value end,
     })
 
+    V.components.toggle(visual, {
+        name = "EspBots",
+        text = "ESP bots/NPCs",
+        default = CONFIG.esp_bots,
+        on_change = function(value) CONFIG.esp_bots = value end,
+    })
+
     V.components.slider(player, {
         name = "WalkSpeed",
         text = "Velocidade",
@@ -1117,6 +1289,10 @@ end)
 local function cleanup()
     esp_conn:Disconnect()
     aim_conn:Disconnect()
+    if scan_conn then
+        scan_conn:Disconnect()
+        scan_conn = nil
+    end
     if aim_input_conn then
         aim_input_conn:Disconnect()
         aim_input_conn = nil

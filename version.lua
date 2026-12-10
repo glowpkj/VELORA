@@ -1,4 +1,4 @@
 return {
-    version = "0.0.20",
-    notes = "fade da janela via canvasgroup (nao trava mais transparencia de componente ao abrir/fechar) e rede de seguranca na entrada das linhas",
+    version = "0.0.21",
+    notes = "universal: scanner profundo do workspace (head, corpo e vida de jogadores e bots) com varredura completa a cada 3s + registro instantaneo",
 }
