@@ -1,4 +1,4 @@
 return {
-    version = "0.0.6",
-    notes = "corrige components como funcao na lib, team check por Teams/Highlight/CharacterName, erro de UI visivel",
+    version = "0.0.7",
+    notes = "background interativo e janela refeita, tema com efeito de luz no cursor",
 }
