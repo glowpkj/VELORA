@@ -38,9 +38,11 @@ local function is_bindable(input)
         return true
     end
     local kind = input.UserInputType
-    return kind == Enum.UserInputType.MouseButton1
-        or kind == Enum.UserInputType.MouseButton2
-        or kind == Enum.UserInputType.MouseButton3
+    if not kind then
+        return false
+    end
+    -- aceita MB1..MB5 (botoes laterais quando o executor entrega o input)
+    return kind.Name:match("^MouseButton%d$") ~= nil
 end
 
 function Keybind.new(parent, config)
