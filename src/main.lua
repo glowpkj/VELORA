@@ -82,7 +82,7 @@ local function create_gui()
     subtitle.Position = UDim2.fromOffset(16, 40)
     subtitle.BackgroundTransparency = 1
     subtitle.Font = Enum.Font.Gotham
-    subtitle.Text = "loader v" .. tostring(ctx.loader_version) .. "  |  " .. tostring(ctx.entry_name or "Universal")
+    subtitle.Text = "v" .. tostring(ctx.loader_version) .. "  |  " .. tostring(ctx.entry_name or "Universal")
     subtitle.TextSize = 11
     subtitle.TextColor3 = Color3.fromRGB(140, 140, 155)
     subtitle.TextXAlignment = Enum.TextXAlignment.Left
@@ -239,4 +239,4 @@ pcall(create_gui)
 
 local ok_game = ctx.game and ctx.game.place_name or "?"
 local plan_count = #((ctx.scripts and #ctx.scripts > 0) and ctx.scripts or ctx.plan or {})
-print(string.format("[VELORA] hub v%s | jogo: %s | %d script(s)", tostring(ctx.loader_version), tostring(ok_game), plan_count))
+print(string.format("[VELORA] v%s | jogo: %s | %d script(s)", tostring(ctx.loader_version), tostring(ok_game), plan_count))

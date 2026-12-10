@@ -58,9 +58,10 @@ ctx.scripts  -- resultado por script: { path, ok, err, ms }
 
 ## Versionamento
 
-- `loader.lua` tem `CONFIG.version` fixo.
-- `version.lua` e a fonte remota: ao alterar o loader, suba `loader` e `hub` juntos.
-- Se o remoto for maior, o loader atual baixa e executa o novo automaticamente.
+- Versão única do projeto em `version.lua`: `return { version = "0.0.0" }`.
+- `loader.lua` repete a mesma versão em `CONFIG.version`.
+- A cada update, sobe a versão nos dois. Se a remota for maior, o loader atual baixa e executa o novo automaticamente.
+- A versão em execução aparece no primeiro print do loader.
 
 ## Sync
 

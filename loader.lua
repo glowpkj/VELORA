@@ -1,5 +1,5 @@
 --[[
-    VELORA loader v1.2.1
+    VELORA loader v0.0.0
     uso: loadstring(game:HttpGet("https://raw.githubusercontent.com/glowpkj/VELORA/main/loader.lua"))()
 
     fluxo:
@@ -11,7 +11,7 @@
 
 local CONFIG = {
     name = "VELORA",
-    version = "1.2.1",
+    version = "0.0.0",
     raw = "https://raw.githubusercontent.com/glowpkj/VELORA/main/",
     manifest_path = "games.lua",
     version_path = "version.lua",
@@ -114,9 +114,9 @@ local function read_remote_versions()
         local ok, meta = pcall(chunk)
         if ok and type(meta) == "table" then return meta end
     end
-    local loader_v = src:match('loader%s*=%s*"([%d%.]+)"')
-    if loader_v then
-        return { loader = loader_v }
+    local v = src:match('version%s*=%s*"([%d%.]+)"')
+    if v then
+        return { version = v }
     end
     return nil
 end
@@ -124,13 +124,13 @@ end
 -- self-update: loader remoto mais novo assume o controle e reinicia o fluxo
 if CONFIG.auto_update and not genv.__VELORA_SELF_UPDATED then
     local remote = read_remote_versions()
-    if remote and remote.loader and version_lt(CONFIG.version, remote.loader) then
-        debug("loader novo no remoto:", remote.loader)
+    if remote and remote.version and version_lt(CONFIG.version, remote.version) then
+        debug("loader novo no remoto:", remote.version)
         local src = fetch("loader.lua")
         local chunk = src and compile_chunk(src, "loader.lua")
         if chunk then
             genv.__VELORA_SELF_UPDATED = true
-            notify(CONFIG.name, "Atualizando loader -> v" .. remote.loader)
+            notify(CONFIG.name, "Atualizando loader -> v" .. remote.version)
             local ok, err = pcall(chunk)
             if not ok then
                 warn("[VELORA] self-update falhou:", err)
@@ -294,6 +294,7 @@ genv.VELORA.require = function(path)
     return result
 end
 
+log("versao   : " .. CONFIG.version)
 log("executor : " .. tostring(info.executor))
 log("jogo     : " .. tostring(info.place_name))
 log("place id : " .. tostring(info.place_id))
