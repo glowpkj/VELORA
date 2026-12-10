@@ -1,5 +1,5 @@
 --[[
-    VELORA loader v0.0.0
+    VELORA loader v0.0.2
     uso: loadstring(game:HttpGet("https://raw.githubusercontent.com/glowpkj/VELORA/main/loader.lua"))()
 
     fluxo:
@@ -11,7 +11,7 @@
 
 local CONFIG = {
     name = "VELORA",
-    version = "0.0.0",
+    version = "0.0.2",
     raw = "https://raw.githubusercontent.com/glowpkj/VELORA/main/",
     manifest_path = "games.lua",
     version_path = "version.lua",
@@ -43,7 +43,7 @@ local function notify(title, text)
     end)
 end
 
--- tenta cada transporte de HTTP que os executores expõem
+-- tenta cada transporte de HTTP que os executores expÃƒÂµem
 local function http_get(url)
     local attempts = {
         function() return game:HttpGet(url, true) end,
