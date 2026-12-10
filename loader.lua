@@ -1,5 +1,5 @@
 --[[
-    VELORA loader v1.1.0
+    VELORA loader v1.1.1
     uso: loadstring(game:HttpGet("https://raw.githubusercontent.com/glowpkj/VELORA/main/loader.lua"))()
 
     fluxo:
@@ -12,7 +12,7 @@
 
 local CONFIG = {
     name = "VELORA",
-    version = "1.1.0",
+    version = "1.1.1",
     raw = "https://raw.githubusercontent.com/glowpkj/VELORA/main/",
     manifest_path = "games.lua",
     version_path = "version.lua",
@@ -290,6 +290,22 @@ log(string.format(
     "jogo: %s | place %d | universe %d | handler: %s (%s) | %d script(s)",
     info.place_name, info.place_id, info.game_id, entry.name or "?", matched_by, #scripts
 ))
+
+log("================ DETECCAO ================")
+log("nome do jogo : " .. tostring(info.place_name))
+log("place id     : " .. tostring(info.place_id))
+log("universe id  : " .. tostring(info.game_id))
+log("job id       : " .. tostring(info.job_id))
+log("executor     : " .. tostring(info.executor))
+log("handler      : " .. tostring(entry.name or "?") .. "  (match: " .. tostring(matched_by) .. ")")
+log("scripts      : " .. table.concat(scripts, ", "))
+
+if matched_by == "fallback" then
+    log("resultado    : sem handler dedicado para este place, usando universal")
+else
+    log("resultado    : JOGO ENCONTRADO -> " .. tostring(entry.name or "?"))
+end
+log("==========================================")
 
 local results = run_scripts(scripts)
 genv.VELORA.scripts = results

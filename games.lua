@@ -8,11 +8,10 @@ return {
     },
 
     places = {
-        -- exemplo de handler por place:
-        -- [606849621] = {
-        --     name = "Jailbreak",
-        --     scripts = { "src/games/jailbreak.lua" },
-        -- },
+        [114234929420007] = {
+            name = "BloxStrike",
+            scripts = { "src/games/bloxstrike.lua" },
+        },
     },
 
     universes = {
