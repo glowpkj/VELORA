@@ -3,12 +3,13 @@
 
     frontend: janela + toggles da biblioteca VELORA (src/lib/velora).
     ESP: caixa, snapline, nome, barra de vida e wallhack "velorahigh".
+    Aimbot: cabeca, hold-to-activate, FOV circle.
     Personagens: workspace.PlayersCharacters (model com o nome do jogador).
-    Sem aimbot por enquanto.
 ]]
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local local_player = Players.LocalPlayer
@@ -33,6 +34,15 @@ local CONFIG = {
     esp_name = true,
     health_esp = true,
     wallhack = true,
+
+    aimbot = true,
+    aim_key = Enum.KeyCode.LeftAlt,
+    aim_fov = 150,
+    aim_smooth = 0.6,
+    aim_wall_check = true,
+    aim_max_distance = 500,
+    aim_show_fov = true,
+    aim_color = Color3.fromRGB(124, 92, 255),
 }
 
 local drawing_ok = pcall(function()
@@ -456,6 +466,160 @@ local function update_esp(dt)
     end
 end
 
+-- aimbot: cabeca, segurando aim_key, alvos de workspace.PlayersCharacters
+local aim_params = RaycastParams.new()
+aim_params.FilterType = Enum.RaycastFilterType.Exclude
+aim_params.IgnoreWater = true
+
+local fov_circle = nil
+if drawing_ok then
+    local ok, circle = pcall(function()
+        return Drawing.new("Circle")
+    end)
+    if ok and circle then
+        circle.Filled = false
+        circle.Thickness = 1.5
+        circle.Transparency = 0.45
+        circle.Color = CONFIG.aim_color
+        circle.Visible = false
+        fov_circle = circle
+    end
+end
+
+local function own_model()
+    local character = local_player.Character
+    if character then
+        return character
+    end
+    local folder = Workspace:FindFirstChild("PlayersCharacters")
+    local model = folder and folder:FindFirstChild(local_player.Name)
+    if model then
+        return model
+    end
+    return nil
+end
+
+local function head_position(model)
+    local head = model:FindFirstChild("Head")
+    if head and head:IsA("BasePart") then
+        return head.Position
+    end
+
+    head = model:FindFirstChild("Head", true)
+    if head and head:IsA("BasePart") then
+        return head.Position
+    end
+
+    local ok, box_cf, box_size = pcall(model.GetBoundingBox, model)
+    if not ok or not box_cf then
+        return nil
+    end
+    return (box_cf * CFrame.new(0, box_size.Y * 0.5, 0)).Position
+end
+
+local function can_see(camera, model, target_pos)
+    local filter = { model }
+    local mine = own_model()
+    if mine then
+        filter[#filter + 1] = mine
+    end
+    aim_params.FilterDescendantsInstances = filter
+
+    local origin = camera.CFrame.Position
+    local result = Workspace:Raycast(origin, target_pos - origin, aim_params)
+    return result == nil or result.Instance:IsDescendantOf(model)
+end
+
+local function find_head_target(camera)
+    local viewport = camera.ViewportSize
+    local center = Vector2.new(viewport.X / 2, viewport.Y / 2)
+    local eye = camera.CFrame.Position
+
+    local best_pos, best_score = nil, CONFIG.aim_fov
+
+    for model in pairs(collect_characters()) do
+        local c = get_cache(model)
+        if not is_dead(model, c) then
+            local pos = head_position(model)
+            if pos and (pos - eye).Magnitude <= CONFIG.aim_max_distance then
+                local screen, on_screen = camera:WorldToViewportPoint(pos)
+                if on_screen and screen.Z > 0 then
+                    local score = (Vector2.new(screen.X, screen.Y) - center).Magnitude
+                    if score <= best_score then
+                        if not CONFIG.aim_wall_check or can_see(camera, model, pos) then
+                            best_pos = pos
+                            best_score = score
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    return best_pos
+end
+
+local function is_aim_held()
+    local bind = CONFIG.aim_key
+    if typeof(bind) ~= "EnumItem" then
+        return false
+    end
+
+    if bind.EnumType == Enum.KeyCode then
+        return UserInputService:IsKeyDown(bind)
+    end
+
+    if bind.EnumType == Enum.UserInputType then
+        local ok, pressed = pcall(function()
+            return UserInputService:IsMouseButtonPressed(bind)
+        end)
+        return ok and pressed or false
+    end
+
+    return false
+end
+
+local function update_fov_circle(camera)
+    if not fov_circle then
+        return
+    end
+    if not CONFIG.aimbot or not CONFIG.aim_show_fov then
+        fov_circle.Visible = false
+        return
+    end
+
+    local viewport = camera.ViewportSize
+    fov_circle.Position = Vector2.new(viewport.X / 2, viewport.Y / 2)
+    fov_circle.Radius = CONFIG.aim_fov
+    fov_circle.Color = CONFIG.aim_color
+    fov_circle.Visible = true
+end
+
+local function update_aim(dt)
+    local camera = Workspace.CurrentCamera
+    if not camera then
+        return
+    end
+
+    update_fov_circle(camera)
+
+    if not CONFIG.aimbot then
+        return
+    end
+    if not is_aim_held() then
+        return
+    end
+
+    local head_pos = find_head_target(camera)
+    if not head_pos then
+        return
+    end
+
+    local goal = CFrame.lookAt(camera.CFrame.Position, head_pos)
+    local alpha = math.clamp(CONFIG.aim_smooth * (dt * 60), 0.12, 1)
+    camera.CFrame = camera.CFrame:Lerp(goal, alpha)
+end
+
 -- frontend da biblioteca VELORA
 local function build_ui()
     local ctx = getgenv().VELORA
@@ -466,6 +630,7 @@ local function build_ui()
     local V = ctx.require("src/lib/velora/init.lua")
     local win = V.open({ title = "VELORA - Normal duelo", height = 420 })
     local visual = win:tab("Visual")
+    local aim = win:tab("Mira")
 
     V.components.toggle(visual, {
         name = "ESPBox",
@@ -501,6 +666,54 @@ local function build_ui()
         default = CONFIG.wallhack,
         on_change = function(value) CONFIG.wallhack = value end,
     })
+
+    V.components.toggle(aim, {
+        name = "Aimbot",
+        text = "Aimbot cabeca",
+        default = CONFIG.aimbot,
+        on_change = function(value) CONFIG.aimbot = value end,
+    })
+
+    V.components.keybind(aim, {
+        name = "AimKey",
+        text = "Tecla da mira",
+        default = CONFIG.aim_key,
+        on_change = function(value) CONFIG.aim_key = value end,
+    })
+
+    V.components.slider(aim, {
+        name = "AimFov",
+        text = "FOV da mira",
+        min = 30,
+        max = 400,
+        step = 5,
+        default = CONFIG.aim_fov,
+        on_change = function(value) CONFIG.aim_fov = value end,
+    })
+
+    V.components.slider(aim, {
+        name = "AimSmooth",
+        text = "Suavizacao",
+        min = 0.05,
+        max = 1,
+        step = 0.05,
+        default = CONFIG.aim_smooth,
+        on_change = function(value) CONFIG.aim_smooth = value end,
+    })
+
+    V.components.toggle(aim, {
+        name = "AimWall",
+        text = "Checar parede",
+        default = CONFIG.aim_wall_check,
+        on_change = function(value) CONFIG.aim_wall_check = value end,
+    })
+
+    V.components.toggle(aim, {
+        name = "AimShowFov",
+        text = "Mostrar FOV",
+        default = CONFIG.aim_show_fov,
+        on_change = function(value) CONFIG.aim_show_fov = value end,
+    })
 end
 
 local ok_ui, err_ui = pcall(build_ui)
@@ -516,8 +729,19 @@ local esp_conn = RunService.Heartbeat:Connect(function(dt)
     end
 end)
 
+RunService:BindToRenderStep("VELORA_DUELO_AIM", Enum.RenderPriority.Camera.Value + 1, function(dt)
+    pcall(update_aim, dt)
+end)
+
 local function cleanup()
     esp_conn:Disconnect()
+    if fov_circle then
+        pcall(function() fov_circle:Remove() end)
+        fov_circle = nil
+    end
+    pcall(function()
+        RunService:UnbindFromRenderStep("VELORA_DUELO_AIM")
+    end)
     for model, entry in pairs(pool) do
         destroy_entry(entry)
         pool[model] = nil

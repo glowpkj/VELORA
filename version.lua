@@ -1,4 +1,4 @@
 return {
-    version = "0.0.16",
-    notes = "handler do Normal duelo (ESP + wallhack em workspace.PlayersCharacters) e aimbot forte no universal",
+    version = "0.0.17",
+    notes = "aimbot no handler do Normal duelo (cabeca, fov circle, aba Mira)",
 }
