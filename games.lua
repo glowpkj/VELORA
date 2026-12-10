@@ -7,10 +7,6 @@ return {
             name = "BloxStrike",
             scripts = { "src/games/bloxstrike.lua" },
         },
-        [123974602339071] = {
-            name = "[UP] Apenas uma base.",
-            scripts = { "src/tests/frontend_test.lua" },
-        },
     },
 
     universes = {
