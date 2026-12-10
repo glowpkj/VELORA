@@ -11,6 +11,10 @@ return {
             name = "Normal duelo",
             scripts = { "src/games/duelo.lua" },
         },
+        [13772394625] = {
+            name = "Blade Ball",
+            scripts = { "src/games/bladeball.lua" },
+        },
     },
 
     universes = {
