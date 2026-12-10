@@ -30,7 +30,18 @@ local CONFIG = {
 
     hitbox_name = "velorahitbox",
     hitbox_diameter = 24,
+
+    debug = true,
 }
+
+local next_debug = 0
+
+local function log(...)
+    if not CONFIG.debug then
+        return
+    end
+    print("bladeball:", ...)
+end
 
 local character = local_player.Character
 local hitbox = nil
@@ -92,6 +103,7 @@ local function ensure_hitbox(model)
 
     part.Parent = model
     hitbox = part
+    log("hitbox criada:", CONFIG.hitbox_name, "| diametro", diameter)
     return part
 end
 
@@ -185,23 +197,40 @@ local function update(dt)
         ensure_hitbox(model)
     end
 
+    local now = os.clock()
     local ball = find_real_ball()
+    local reach = CONFIG.hitbox_diameter / 2
+    local distance = ball and (ball.Position - hrp.Position).Magnitude or nil
+
+    if CONFIG.debug and now >= next_debug then
+        next_debug = now + 1
+        if ball then
+            log(string.format(
+                "bola %s | dist %.1f | raio %d | dentro %s",
+                tostring(ball.Name),
+                distance,
+                reach,
+                tostring(distance - ball_radius(ball) <= reach)
+            ))
+        else
+            log("nenhuma bola real em workspace.Balls")
+        end
+    end
+
     if not ball then
         return
     end
 
-    local reach = CONFIG.hitbox_diameter / 2
-    local distance = (ball.Position - hrp.Position).Magnitude
     if distance - ball_radius(ball) > reach then
         return
     end
 
-    local now = os.clock()
     if now < next_attack then
         return
     end
     next_attack = now + CONFIG.attack_cooldown
 
+    log("clique na bola", tostring(ball.Name), string.format("dist %.1f", distance))
     attack()
 end
 
@@ -225,12 +254,22 @@ local function build_ui()
         default = CONFIG.auto_attack,
         on_change = function(value) CONFIG.auto_attack = value end,
     })
+
+    V.components.toggle(main, {
+        name = "Debug",
+        text = "Debug (console)",
+        default = CONFIG.debug,
+        on_change = function(value) CONFIG.debug = value end,
+    })
 end
 
 local ok_ui, err_ui = pcall(build_ui)
 if not ok_ui then
     warn("ui falhou:", err_ui)
 end
+
+log("handler ativo | place", game.PlaceId,
+    Workspace:FindFirstChild("Balls") and "| workspace.Balls ok" or "| workspace.Balls nao encontrado")
 
 -- ---------------------------------------------------------------------------
 -- start

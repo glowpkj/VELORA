@@ -15,6 +15,10 @@ return {
             name = "Blade Ball",
             scripts = { "src/games/bladeball.lua" },
         },
+        [16456370330] = {
+            name = "Blade Ball",
+            scripts = { "src/games/bladeball.lua" },
+        },
     },
 
     universes = {

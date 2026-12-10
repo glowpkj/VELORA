@@ -1,5 +1,5 @@
 --[[
-    VELORA loader v0.0.23
+    VELORA loader v0.0.24
     uso: bootstrap do repositorio (o caminho vem por commit sha, sem cache de executor)
 
     fluxo:
@@ -11,7 +11,7 @@
 
 local CONFIG = {
     name = "VELORA",
-    version = "0.0.23",
+    version = "0.0.24",
     raw = "https://raw.githubusercontent.com/glowpkj/VELORA/main/",
     manifest_path = "games.lua",
     version_path = "version.lua",
@@ -254,11 +254,20 @@ end
 
 local function load_manifest()
     local src = fetch(CONFIG.manifest_path)
-    if not src then return nil end
+    if not src then
+        debug("manifesto nao baixou:", CONFIG.manifest_path)
+        return nil
+    end
     local chunk = compile_chunk(src, "games.lua")
-    if not chunk then return nil end
+    if not chunk then
+        debug("manifesto nao compilou")
+        return nil
+    end
     local ok, manifest = pcall(chunk)
-    if ok and type(manifest) == "table" then return manifest end
+    if ok and type(manifest) == "table" then
+        debug("manifesto carregado:", #src .. " bytes")
+        return manifest
+    end
     debug("games.lua invalido:", manifest)
     return nil
 end
@@ -330,6 +339,9 @@ local manifest = load_manifest()
 local entry, matched_by = resolve_entry(manifest, info)
 local scripts = normalize_scripts(entry)
 
+debug("info:", "place", info.place_id, "| game", info.game_id, "| place_name", info.place_name, "| universe", info.universe_name)
+debug("resolve:", "match", matched_by, "| handler", entry and entry.name or "nenhum")
+
 -- usa o genv.VELORA antigo (modulos ja em cache) antes de recriar o contexto
 cleanup_previous()
 
@@ -371,12 +383,13 @@ log("versao   : " .. CONFIG.version)
 log("executor : " .. tostring(info.executor))
 log("jogo     : " .. tostring(info.place_name))
 log("place id : " .. tostring(info.place_id))
+log("game id  : " .. tostring(info.game_id))
 
 if #scripts == 0 then
-    log("script   : universal")
     scripts = { "src/games/universal.lua" }
 end
 
+log("script   : " .. tostring(scripts[1]))
 debug("handler:", (entry and entry.name) or "universal", "| match:", matched_by)
 
 local results = run_scripts(scripts)

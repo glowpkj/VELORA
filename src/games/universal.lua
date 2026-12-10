@@ -253,7 +253,7 @@ local function health_color(fraction)
 end
 
 local function draw_health(entry, rect, hp, max_hp)
-    if not square_ok then
+    if not square_ok or not entry.hp_bg or not entry.hp_fill then
         return
     end
 
