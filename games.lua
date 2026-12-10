@@ -1,6 +1,6 @@
 -- mapa de handlers do VELORA.
 -- resolucao: places[PlaceId] -> entrada com universe_id == GameId -> universes[GameId].
--- sem entrada: o loader avisa "sem script para este jogo" e para.
+-- sem entrada: o loader executa o universal (src/games/universal.lua).
 return {
     places = {
         [114234929420007] = {

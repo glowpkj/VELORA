@@ -1,4 +1,4 @@
 return {
-    version = "0.0.8",
-    notes = "RightShift abre/fecha a interface, V.toggle e V.set_toggle_key na lib",
+    version = "0.0.9",
+    notes = "handler universal: ESP, fullbright, velocidade, pulo, pulo infinito e anti-AFK",
 }
