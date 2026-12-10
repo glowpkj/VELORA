@@ -45,6 +45,9 @@ local CONFIG = {
     aim_wall_check = true,
     aim_max_distance = 600,
     aim_show_fov = true,
+    aim_toggle = false,
+    aim_always = false,
+    aim_bots = true,
     aim_color = Color3.fromRGB(124, 92, 255),
 
     fullbright = true,
@@ -500,8 +503,61 @@ local function resolve_player(model)
     return nil
 end
 
+-- bots/NPCs: models com Humanoid que nao pertencem a um Player
+local bot_scan = { models = {}, at = 0 }
+
+local function collect_bots()
+    local now = os.clock()
+    if (now - bot_scan.at) < 1 then
+        local models = bot_scan.models
+        for model in pairs(models) do
+            if not model.Parent then
+                models[model] = nil
+            end
+        end
+        return models
+    end
+    bot_scan.at = now
+
+    local models = {}
+    local function consider(model)
+        if model:IsA("Model")
+            and model.Parent
+            and model:FindFirstChildWhichIsA("Humanoid", true)
+            and not resolve_player(model) then
+            models[model] = true
+        end
+    end
+
+    for _, folder_name in ipairs({ "Characters", "PlayersCharacters", "Bots", "NPCs", "Enemies" }) do
+        local folder = Workspace:FindFirstChild(folder_name)
+        if folder then
+            for _, descendant in ipairs(folder:GetDescendants()) do
+                if descendant:IsA("Model") then
+                    consider(descendant)
+                end
+            end
+        end
+    end
+
+    for _, child in ipairs(Workspace:GetChildren()) do
+        if child:IsA("Model") then
+            consider(child)
+        elseif child:IsA("Folder") then
+            for _, inner in ipairs(child:GetChildren()) do
+                if inner:IsA("Model") then
+                    consider(inner)
+                end
+            end
+        end
+    end
+
+    bot_scan.models = models
+    return models
+end
+
 -- pastas primeiro (jogos com boneco custom), depois player.Character.
--- so entram models que pertencem a um jogador; NPC/isca fica de fora.
+-- bots entram quando CONFIG.aim_bots esta ligado.
 local function for_each_target(callback)
     local seen_model = {}
     local seen_player = {}
@@ -540,6 +596,12 @@ local function for_each_target(callback)
     for _, player in ipairs(Players:GetPlayers()) do
         if player ~= local_player and player.Character then
             add(player.Character, player)
+        end
+    end
+
+    if CONFIG.aim_bots then
+        for model in pairs(collect_bots()) do
+            add(model, nil)
         end
     end
 end
@@ -581,10 +643,14 @@ local function head_position(model)
 end
 
 local function is_enemy(player)
+    -- model sem Player (bot/NPC) conta como alvo
+    if not player then
+        return true
+    end
     if not CONFIG.team_check then
         return true
     end
-    if not player or player == local_player then
+    if player == local_player then
         return false
     end
 
@@ -638,8 +704,21 @@ local function find_head_target(camera)
     return best_pos
 end
 
-local function is_aim_held()
-    local bind = CONFIG.aim_key
+local aim_toggled = false
+local mouse_held = {}
+
+local function bind_from_input(input)
+    if input.KeyCode and input.KeyCode ~= Enum.KeyCode.Unknown then
+        return input.KeyCode
+    end
+    local kind = input.UserInputType
+    if kind and kind.Name:match("^MouseButton%d$") then
+        return kind
+    end
+    return nil
+end
+
+local function is_bind_held(bind)
     if typeof(bind) ~= "EnumItem" then
         return false
     end
@@ -652,11 +731,44 @@ local function is_aim_held()
         local ok, pressed = pcall(function()
             return UserInputService:IsMouseButtonPressed(bind)
         end)
-        return ok and pressed or false
+        if ok and pressed then
+            return true
+        end
+        -- botoes laterais (MB4/MB5) quando o executor entrega
+        return mouse_held[bind] == true
     end
 
     return false
 end
+
+local function is_aim_active()
+    if CONFIG.aim_always then
+        return true
+    end
+    if CONFIG.aim_toggle then
+        return aim_toggled
+    end
+    return is_bind_held(CONFIG.aim_key)
+end
+
+local aim_input_conn = UserInputService.InputBegan:Connect(function(input)
+    if input.UserInputType then
+        mouse_held[input.UserInputType] = true
+    end
+
+    if CONFIG.aim_toggle and not CONFIG.aim_always then
+        local picked = bind_from_input(input)
+        if picked and picked == CONFIG.aim_key then
+            aim_toggled = not aim_toggled
+        end
+    end
+end)
+
+local aim_end_conn = UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType then
+        mouse_held[input.UserInputType] = false
+    end
+end)
 
 local function update_fov_circle(camera)
     if not fov_circle then
@@ -670,7 +782,11 @@ local function update_fov_circle(camera)
     local viewport = camera.ViewportSize
     fov_circle.Position = Vector2.new(viewport.X / 2, viewport.Y / 2)
     fov_circle.Radius = CONFIG.aim_fov
-    fov_circle.Color = CONFIG.aim_color
+    if CONFIG.aim_toggle and aim_toggled then
+        fov_circle.Color = Color3.fromRGB(120, 255, 140)
+    else
+        fov_circle.Color = CONFIG.aim_color
+    end
     fov_circle.Visible = true
 end
 
@@ -685,7 +801,7 @@ local function update_aim(dt)
     if not CONFIG.aimbot then
         return
     end
-    if not is_aim_held() then
+    if not is_aim_active() then
         return
     end
 
@@ -906,6 +1022,27 @@ local function build_ui()
         on_change = function(value) CONFIG.aimbot = value end,
     })
 
+    V.components.toggle(aim, {
+        name = "AimToggle",
+        text = "Modo toggle",
+        default = CONFIG.aim_toggle,
+        on_change = function(value) CONFIG.aim_toggle = value end,
+    })
+
+    V.components.toggle(aim, {
+        name = "AimAlways",
+        text = "Sempre ativo",
+        default = CONFIG.aim_always,
+        on_change = function(value) CONFIG.aim_always = value end,
+    })
+
+    V.components.toggle(aim, {
+        name = "AimBots",
+        text = "Incluir bots/NPCs",
+        default = CONFIG.aim_bots,
+        on_change = function(value) CONFIG.aim_bots = value end,
+    })
+
     V.components.keybind(aim, {
         name = "AimKey",
         text = "Tecla da mira",
@@ -973,12 +1110,21 @@ local esp_conn = RunService.Heartbeat:Connect(function(dt)
     end
 end)
 
-RunService:BindToRenderStep("VELORA_UNIVERSAL_AIM", Enum.RenderPriority.Camera.Value + 1, function(dt)
+local aim_conn = RunService.RenderStepped:Connect(function(dt)
     pcall(update_aim, dt)
 end)
 
 local function cleanup()
     esp_conn:Disconnect()
+    aim_conn:Disconnect()
+    if aim_input_conn then
+        aim_input_conn:Disconnect()
+        aim_input_conn = nil
+    end
+    if aim_end_conn then
+        aim_end_conn:Disconnect()
+        aim_end_conn = nil
+    end
     jump_conn:Disconnect()
     idle_conn:Disconnect()
     character_conn:Disconnect()
@@ -986,9 +1132,6 @@ local function cleanup()
         pcall(function() fov_circle:Remove() end)
         fov_circle = nil
     end
-    pcall(function()
-        RunService:UnbindFromRenderStep("VELORA_UNIVERSAL_AIM")
-    end)
     set_fullbright(false)
     for character, entry in pairs(pool) do
         destroy_entry(entry)
