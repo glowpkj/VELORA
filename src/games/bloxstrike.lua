@@ -1,11 +1,11 @@
 --[[
     VELORA handler: BloxStrike ESP
 
-    le workspace.Characters.<jogador>.Highlight.OutlineColor:
+    alvo: personagem com Highlight cujo OutlineColor (ou FillColor) casa com:
         0, 75, 200    -> contra-terrorista (azul)
         255, 220, 50  -> terrorista (amarelo)
 
-    desenha box + snapline em cada alvo e forca o Highlight do jogo a atravessar parede.
+    desenha box + snapline e forca o Highlight do jogo a atravessar parede.
     nao usa a biblioteca VELORA.
 ]]
 
@@ -18,7 +18,6 @@ if not local_player then
     return
 end
 
--- limpa uma execucao anterior, evita loop dobrado
 if type(getgenv().__VELORA_BLOXSTRIKE_ESP) == "function" then
     pcall(getgenv().__VELORA_BLOXSTRIKE_ESP)
 end
@@ -28,24 +27,32 @@ local TEAMS = {
     { name = "t", r = 255, g = 220, b = 50, color = Color3.fromRGB(255, 220, 50) },
 }
 
+local TOLERANCE = 15
+
 local function to_255(c)
     return math.floor(c * 255 + 0.5)
 end
 
-local function classify(highlight)
-    local outline = highlight.OutlineColor
-    local r, g, b = to_255(outline.R), to_255(outline.G), to_255(outline.B)
+local function match_color(color)
+    local r, g, b = to_255(color.R), to_255(color.G), to_255(color.B)
     for _, team in ipairs(TEAMS) do
-        if math.abs(r - team.r) <= 12
-            and math.abs(g - team.g) <= 12
-            and math.abs(b - team.b) <= 12 then
+        if math.abs(r - team.r) <= TOLERANCE
+            and math.abs(g - team.g) <= TOLERANCE
+            and math.abs(b - team.b) <= TOLERANCE then
             return team
         end
     end
     return nil
 end
 
--- Drawing API (box e snapline). sem ela, so o wallhack roda.
+local function classify(highlight)
+    local team = match_color(highlight.OutlineColor)
+    if team then
+        return team
+    end
+    return match_color(highlight.FillColor)
+end
+
 local drawing_ok = pcall(function()
     local probe = Drawing.new("Line")
     probe:Remove()
@@ -81,12 +88,21 @@ local function destroy_entry(entry)
     end
 end
 
-local function world_bounds(character)
+local function hide_entry(entry)
+    for _, line in ipairs(entry.box) do
+        line.Visible = false
+    end
+    if entry.snap then
+        entry.snap.Visible = false
+    end
+end
+
+local function world_bounds(model)
     local min = Vector3.new(math.huge, math.huge, math.huge)
     local max = Vector3.new(-math.huge, -math.huge, -math.huge)
     local found = false
 
-    for _, descendant in ipairs(character:GetDescendants()) do
+    for _, descendant in ipairs(model:GetDescendants()) do
         if descendant:IsA("BasePart") then
             local position = descendant.Position
             local half = descendant.Size / 2
@@ -142,15 +158,6 @@ local function screen_rect(camera, min, max)
     return min_x, min_y, max_x, max_y
 end
 
-local function hide_entry(entry)
-    for _, line in ipairs(entry.box) do
-        line.Visible = false
-    end
-    if entry.snap then
-        entry.snap.Visible = false
-    end
-end
-
 local function draw_box(entry, color, min_x, min_y, max_x, max_y)
     local points = {
         { min_x, min_y, max_x, min_y },
@@ -168,7 +175,33 @@ local function draw_box(entry, color, min_x, min_y, max_x, max_y)
     end
 end
 
+-- personagens: player.Character + pasta Characters do jogo (dedup por modelo)
+local function collect_characters()
+    local models = {}
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= local_player then
+            local character = player.Character
+            if character and character.Parent then
+                models[character] = true
+            end
+        end
+    end
+
+    local folder = Workspace:FindFirstChild("Characters")
+    if folder then
+        for _, child in ipairs(folder:GetChildren()) do
+            if child.Name ~= local_player.Name then
+                models[child] = true
+            end
+        end
+    end
+
+    return models
+end
+
 local pool = {}
+local first_error_shown = false
 
 local function update()
     local camera = Workspace.CurrentCamera
@@ -176,67 +209,61 @@ local function update()
         return
     end
 
-    local folder = Workspace:FindFirstChild("Characters")
-    if not folder then
-        return
-    end
-
     local viewport = camera.ViewportSize
     local snap_origin = Vector2.new(viewport.X / 2, viewport.Y)
     local seen = {}
 
-    for _, character in ipairs(folder:GetChildren()) do
-        if character.Name ~= local_player.Name then
-            local humanoid = character:FindFirstChildOfClass("Humanoid")
-            local highlight = character:FindFirstChild("Highlight")
-                or character:FindFirstChild("Highlight", true)
+    for model in pairs(collect_characters()) do
+        local highlight = model:FindFirstChildWhichIsA("Highlight", true)
+        local team = nil
 
-            local team = nil
-            if humanoid and humanoid.Health > 0 and highlight and highlight:IsA("Highlight") then
+        if highlight then
+            local humanoid = model:FindFirstChildWhichIsA("Humanoid", true)
+            local alive = (not humanoid) or humanoid.Health > 0
+            if alive then
                 team = classify(highlight)
             end
+        end
 
-            if team then
-                seen[character] = true
+        if team then
+            seen[model] = true
 
-                -- wallhack: outline sempre visivel, independente da parede
-                highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-                highlight.OutlineColor = team.color
-                highlight.OutlineTransparency = 0
-                highlight.FillColor = team.color
-                highlight.FillTransparency = 0.85
+            highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+            highlight.OutlineColor = team.color
+            highlight.OutlineTransparency = 0
+            highlight.FillColor = team.color
+            highlight.FillTransparency = 0.85
 
-                local entry = pool[character]
-                if not entry then
-                    entry = create_entry()
-                    pool[character] = entry
+            local entry = pool[model]
+            if not entry then
+                entry = create_entry()
+                pool[model] = entry
+            end
+
+            if drawing_ok then
+                local min, max = world_bounds(model)
+                local min_x, min_y, max_x, max_y = nil, nil, nil, nil
+                if min and max then
+                    min_x, min_y, max_x, max_y = screen_rect(camera, min, max)
                 end
 
-                if drawing_ok then
-                    local min, max = world_bounds(character)
-                    local min_x, min_y, max_x, max_y = nil, nil, nil, nil
-                    if min and max then
-                        min_x, min_y, max_x, max_y = screen_rect(camera, min, max)
-                    end
-
-                    if min_x then
-                        draw_box(entry, team.color, min_x, min_y, max_x, max_y)
-                        entry.snap.From = snap_origin
-                        entry.snap.To = Vector2.new((min_x + max_x) / 2, max_y)
-                        entry.snap.Color = team.color
-                        entry.snap.Visible = true
-                    else
-                        hide_entry(entry)
-                    end
+                if min_x then
+                    draw_box(entry, team.color, min_x, min_y, max_x, max_y)
+                    entry.snap.From = snap_origin
+                    entry.snap.To = Vector2.new((min_x + max_x) / 2, max_y)
+                    entry.snap.Color = team.color
+                    entry.snap.Visible = true
+                else
+                    hide_entry(entry)
                 end
             end
         end
     end
 
-    for character, entry in pairs(pool) do
-        if not seen[character] then
+    for model, entry in pairs(pool) do
+        if not seen[model] then
             destroy_entry(entry)
-            pool[character] = nil
+            pool[model] = nil
         end
     end
 end
@@ -248,14 +275,35 @@ local connection = RunService.Heartbeat:Connect(function(dt)
         return
     end
     accumulator = 0
-    pcall(update)
+
+    local ok, err = pcall(update)
+    if not ok and not first_error_shown then
+        first_error_shown = true
+        warn("[VELORA:bloxstrike] erro no esp:", err)
+    end
+end)
+
+-- diagnostico unico: quantos highlights existem e se o Drawing esta disponivel
+task.delay(2, function()
+    local total, matched = 0, 0
+    for model in pairs(collect_characters()) do
+        total = total + 1
+        local highlight = model:FindFirstChildWhichIsA("Highlight", true)
+        if highlight and classify(highlight) then
+            matched = matched + 1
+        end
+    end
+    print(string.format(
+        "[VELORA:bloxstrike] personagens: %d | alvos: %d | drawing: %s",
+        total, matched, drawing_ok and "on" or "off"
+    ))
 end)
 
 local function cleanup()
     connection:Disconnect()
-    for character, entry in pairs(pool) do
+    for model, entry in pairs(pool) do
         destroy_entry(entry)
-        pool[character] = nil
+        pool[model] = nil
     end
     getgenv().__VELORA_BLOXSTRIKE_ESP = nil
 end
