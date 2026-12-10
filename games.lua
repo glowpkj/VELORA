@@ -1,16 +1,15 @@
 -- mapa de handlers do VELORA.
--- resolucao: places[PlaceId] -> entry com universe_id == GameId -> universes[GameId] -> default.
+-- resolucao: places[PlaceId] -> entrada com universe_id == GameId -> universes[GameId].
+-- sem entrada: o loader avisa "sem script para este jogo" e para.
 return {
-    -- handler universal: cai aqui quando o place nao tem entrada dedicada
-    default = {
-        name = "Universal",
-        scripts = { "src/main.lua" },
-    },
-
     places = {
         [114234929420007] = {
             name = "BloxStrike",
             scripts = { "src/games/bloxstrike.lua" },
+        },
+        [123974602339071] = {
+            name = "[UP] Apenas uma base.",
+            scripts = {},
         },
     },
 

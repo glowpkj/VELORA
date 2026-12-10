@@ -14,7 +14,7 @@ if (-not $Luau -or -not (Test-Path $Luau)) {
     throw "defina LUAU_EXE ou passe -Luau <caminho do luau.exe>"
 }
 
-$files = @("loader.lua", "games.lua", "version.lua", "src/main.lua", "src/games/_template.lua")
+$files = @("loader.lua", "games.lua", "version.lua", "src/main.lua", "src/games/bloxstrike.lua")
 
 $map = New-Object System.Text.StringBuilder
 foreach ($f in $files) {
@@ -29,6 +29,7 @@ foreach ($f in $files) {
 $prelude = @'
 -- teste do loader em Luau puro: stubs de Roblox/executor + HTTP servindo o repo local
 local FILES = {}
+MARKER_RAN = false
 '@
 
 $body = @'
@@ -64,7 +65,7 @@ game = {
 }
 getgenv = function() return GENV end
 task = { wait = function() end }
-warn = print
+warn = function() end
 identifyexecutor = function() return "harness-executor" end
 
 local failures = 0
@@ -87,73 +88,86 @@ local function run_loader(label, overrides)
     local ok, run_err = pcall(fn)
     check(label .. " executou", ok, run_err)
     local ctx = GENV.VELORA
-    print(string.format("   entry=%s matched_by=%s plan=%d scripts=%d executor=%s",
-        tostring(ctx.entry_name), tostring(ctx.matched_by), #(ctx.plan or {}), #ctx.scripts, tostring(ctx.game.executor)))
-    for _, s in ipairs(ctx.scripts) do
-        print("   -", s.path, s.ok and "OK" or ("FAIL: " .. tostring(s.err)))
-    end
+    print(string.format("   entry=%s matched_by=%s plan=%d scripts=%d",
+        tostring(ctx.entry_name), tostring(ctx.matched_by), #(ctx.plan or {}), #ctx.scripts))
     return ctx
 end
 
--- caso 1: sem handler dedicado, cai no default
-game.PlaceId = 111
-game.GameId = 222
-local ctx = run_loader("default", nil)
-check("default resolvido", ctx.matched_by == "default", ctx.matched_by)
-check("main executado", ctx.scripts[1] and ctx.scripts[1].ok, ctx.scripts[1] and ctx.scripts[1].err)
-check("plan preenchido", #ctx.plan == 1)
+-- marcador usado para provar se algum script rodou
+FILES["src/marker.lua"] = "MARKER_RAN = true"
+
+-- caso 1: jogo sem entrada -> avisa e nao executa nada
+game.PlaceId = 999
+game.GameId = 888
+MARKER_RAN = false
+local ctx = run_loader("sem-entrada", nil)
+check("sem entrada nao executa", ctx.matched_by == "none" and #ctx.plan == 0)
+check("marker nao rodou", MARKER_RAN == false)
 
 -- caso 2: handler por universe
 local manifest_universe = [====[
 return {
-    default = { name = "Universal", scripts = { "src/main.lua" } },
     places = {},
     universes = {
-        [222] = { name = "Universe Jogo", scripts = { "src/main.lua" } },
+        [888] = { name = "Universe Jogo", scripts = { "src/marker.lua" } },
     },
 }
 ]====]
+MARKER_RAN = false
 ctx = run_loader("universe", { ["games.lua"] = manifest_universe })
 check("universe resolvido", ctx.matched_by == "universe" and ctx.entry_name == "Universe Jogo", ctx.matched_by)
+check("universe script rodou", MARKER_RAN == true)
 
--- caso 3: handler por place tem prioridade
+-- caso 3: place exato tem prioridade
 local manifest_place = [====[
 return {
-    default = { name = "Universal", scripts = { "src/main.lua" } },
     places = {
-        [111] = { name = "Place Jogo", scripts = { "src/main.lua" } },
+        [999] = { name = "Place Jogo", scripts = { "src/marker.lua" } },
     },
-    universes = {},
+    universes = {
+        [888] = { name = "Universe Jogo", scripts = { "src/marker.lua" } },
+    },
 }
 ]====]
+MARKER_RAN = false
 ctx = run_loader("place", { ["games.lua"] = manifest_place })
 check("place tem prioridade", ctx.matched_by == "place" and ctx.entry_name == "Place Jogo", ctx.matched_by)
+check("place script rodou", MARKER_RAN == true)
 
--- caso 4: script com erro nao derruba os demais
+-- caso 4: entrada registrada sem scripts -> nao executa nada
+local manifest_empty = [====[
+return {
+    places = {
+        [999] = { name = "Base", scripts = {} },
+    },
+}
+]====]
+MARKER_RAN = false
+ctx = run_loader("entrada-vazia", { ["games.lua"] = manifest_empty })
+check("entrada vazia para", ctx.matched_by == "place" and #ctx.plan == 0)
+check("nada rodou", MARKER_RAN == false)
+
+-- caso 5: script com erro nao derruba os demais
 FILES["src/broken.lua"] = "error('boom')"
 local manifest_multi = [====[
 return {
-    default = { name = "Multi", scripts = { "src/broken.lua", "src/main.lua" } },
-    places = {},
-    universes = {},
+    places = {
+        [999] = { name = "Multi", scripts = { "src/broken.lua", "src/marker.lua" } },
+    },
 }
 ]====]
+MARKER_RAN = false
 ctx = run_loader("multi", { ["games.lua"] = manifest_multi })
 check("erro isolado", ctx.scripts[1] and not ctx.scripts[1].ok)
-check("segundo script roda", ctx.scripts[2] and ctx.scripts[2].ok)
-
--- caso 5: manifesto ausente cai no fallback_main
-FILES["games.lua"] = nil
-ctx = run_loader("sem-manifesto", nil)
-check("fallback sem manifesto", ctx.matched_by == "fallback", ctx.matched_by)
+check("segundo script roda", ctx.scripts[2] and ctx.scripts[2].ok and MARKER_RAN == true)
 
 -- caso 6: comparacao de versao
 local helpers = FILES["loader.lua"]:match("(local function parse_version_parts.-\nend%s*\n+local function version_lt.-\n%s*return false%s*\nend)")
 check("helpers extraidos", helpers ~= nil)
 if helpers then
     local version_lt = assert(loadstring(helpers .. "\nreturn version_lt"))()
-    check("1.0.0 < 1.1.0", version_lt("1.0.0", "1.1.0") == true)
-    check("1.1.0 < 1.1.0 falso", version_lt("1.1.0", "1.1.0") == false)
+    check("1.0.0 < 1.2.0", version_lt("1.0.0", "1.2.0") == true)
+    check("1.2.0 < 1.2.0 falso", version_lt("1.2.0", "1.2.0") == false)
     check("1.2.0 < 1.10.0", version_lt("1.2.0", "1.10.0") == true)
 end
 

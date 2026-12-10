@@ -1,34 +1,35 @@
 --[[
-    VELORA loader v1.1.1
+    VELORA loader v1.2.0
     uso: loadstring(game:HttpGet("https://raw.githubusercontent.com/glowpkj/VELORA/main/loader.lua"))()
 
     fluxo:
-      1. valida versao e se auto-atualiza se o remoto for mais novo
-      2. identifica o jogo atual (PlaceId / GameId / nome)
-      3. resolve o handler no games.lua (place -> universe -> default)
-      4. baixa e executa cada script do handler
-      5. publica o contexto em getgenv().VELORA
+      1. auto-update pelo version.lua
+      2. identifica jogo: executor, nome e PlaceId
+      3. procura handler no games.lua (place -> universe)
+      4. sem script para o jogo: avisa e para. com script: baixa e executa.
 ]]
 
 local CONFIG = {
     name = "VELORA",
-    version = "1.1.1",
+    version = "1.2.0",
     raw = "https://raw.githubusercontent.com/glowpkj/VELORA/main/",
     manifest_path = "games.lua",
     version_path = "version.lua",
-    fallback_main = "src/main.lua",
     retries = 3,
     retry_delay = 0.6,
     auto_update = true,
-    verbose = true,
 }
 
 local genv = (getgenv and getgenv()) or _G
 local compile = loadstring or load
 
 local function log(...)
-    if CONFIG.verbose then
-        print("[VELORA]", ...)
+    print("[VELORA]", ...)
+end
+
+local function debug(...)
+    if genv.__VELORA_DEBUG then
+        print("[VELORA:debug]", ...)
     end
 end
 
@@ -74,10 +75,10 @@ local function fetch(path)
     for i = 1, CONFIG.retries do
         local body = http_get(with_cache_bust(url))
         if body then
-            log("ok:", path, "(" .. #body .. " bytes)")
+            debug("ok:", path, "(" .. #body .. " bytes)")
             return body
         end
-        log("retry", i .. "/" .. CONFIG.retries, path)
+        debug("retry", i .. "/" .. CONFIG.retries, path)
         task.wait(CONFIG.retry_delay * i)
     end
     return nil
@@ -114,9 +115,8 @@ local function read_remote_versions()
         if ok and type(meta) == "table" then return meta end
     end
     local loader_v = src:match('loader%s*=%s*"([%d%.]+)"')
-    local hub_v = src:match('hub%s*=%s*"([%d%.]+)"')
-    if loader_v or hub_v then
-        return { loader = loader_v, hub = hub_v }
+    if loader_v then
+        return { loader = loader_v }
     end
     return nil
 end
@@ -125,7 +125,7 @@ end
 if CONFIG.auto_update and not genv.__VELORA_SELF_UPDATED then
     local remote = read_remote_versions()
     if remote and remote.loader and version_lt(CONFIG.version, remote.loader) then
-        log("loader novo no remoto:", remote.loader)
+        debug("loader novo no remoto:", remote.loader)
         local src = fetch("loader.lua")
         local chunk = src and compile_chunk(src, "loader.lua")
         if chunk then
@@ -144,7 +144,6 @@ genv.__VELORA_SELF_UPDATED = nil
 
 if type(compile) ~= "function" then
     warn("[VELORA] executor sem loadstring/load")
-    notify(CONFIG.name, "Executor sem loadstring")
     return
 end
 
@@ -179,7 +178,6 @@ local function identify_game()
     return info
 end
 
--- carrega o manifesto de handlers; se falhar, cai no default
 local function load_manifest()
     local src = fetch(CONFIG.manifest_path)
     if not src then return nil end
@@ -187,42 +185,38 @@ local function load_manifest()
     if not chunk then return nil end
     local ok, manifest = pcall(chunk)
     if ok and type(manifest) == "table" then return manifest end
-    warn("[VELORA] games.lua invalido:", manifest)
+    debug("games.lua invalido:", manifest)
     return nil
 end
 
 local function normalize_scripts(entry)
-    if type(entry) ~= "table" then return nil end
+    if type(entry) ~= "table" then return {} end
     if type(entry.scripts) == "table" then return entry.scripts end
     if type(entry.script) == "string" then return { entry.script } end
-    return nil
+    return {}
 end
 
--- place exato -> universe -> default
+-- place exato -> entrada com universe_id -> universe
 local function resolve_entry(manifest, info)
-    if manifest then
-        local places = manifest.places or {}
-        if places[info.place_id] then
-            return places[info.place_id], "place"
-        end
+    if not manifest then return nil, "none" end
 
-        for _, entry in pairs(places) do
-            if type(entry) == "table" and entry.universe_id == info.game_id then
-                return entry, "place-universe"
-            end
-        end
+    local places = manifest.places or {}
+    if places[info.place_id] then
+        return places[info.place_id], "place"
+    end
 
-        local universes = manifest.universes or {}
-        if universes[info.game_id] then
-            return universes[info.game_id], "universe"
-        end
-
-        if manifest.default then
-            return manifest.default, "default"
+    for _, entry in pairs(places) do
+        if type(entry) == "table" and entry.universe_id == info.game_id then
+            return entry, "place-universe"
         end
     end
 
-    return { name = "Universal", scripts = { CONFIG.fallback_main } }, "fallback"
+    local universes = manifest.universes or {}
+    if universes[info.game_id] then
+        return universes[info.game_id], "universe"
+    end
+
+    return nil, "none"
 end
 
 local function run_scripts(paths)
@@ -242,7 +236,6 @@ local function run_scripts(paths)
             continue
         end
 
-        local started = os.clock()
         local ok, run_err = xpcall(chunk, function(e)
             return debug.traceback(tostring(e), 2)
         end)
@@ -251,61 +244,41 @@ local function run_scripts(paths)
             path = path,
             ok = ok,
             err = ok and nil or tostring(run_err),
-            ms = (os.clock() - started) * 1000,
         }
 
-        if ok then
-            log(string.format("script ok: %s (%.0f ms)", path, (os.clock() - started) * 1000))
-        else
+        if not ok then
             warn("[VELORA] erro em", path .. ":\n" .. tostring(run_err))
         end
     end
     return results
 end
 
-local started = os.clock()
 local info = identify_game()
 local manifest = load_manifest()
 local entry, matched_by = resolve_entry(manifest, info)
 local scripts = normalize_scripts(entry)
 
-if not scripts or #scripts == 0 then
-    warn("[VELORA] handler sem scripts para este jogo")
-    notify(CONFIG.name, "Nenhum script para este jogo")
-    return
-end
-
 genv.VELORA = {
     name = CONFIG.name,
     loader_version = CONFIG.version,
     game = info,
-    entry_name = entry.name or "Unnamed",
+    entry_name = entry and entry.name or nil,
     matched_by = matched_by,
     plan = scripts,
     scripts = {},
     loaded_at = os.time(),
 }
 
-log(string.format(
-    "jogo: %s | place %d | universe %d | handler: %s (%s) | %d script(s)",
-    info.place_name, info.place_id, info.game_id, entry.name or "?", matched_by, #scripts
-))
+log("executor : " .. tostring(info.executor))
+log("jogo     : " .. tostring(info.place_name))
+log("place id : " .. tostring(info.place_id))
 
-log("================ DETECCAO ================")
-log("nome do jogo : " .. tostring(info.place_name))
-log("place id     : " .. tostring(info.place_id))
-log("universe id  : " .. tostring(info.game_id))
-log("job id       : " .. tostring(info.job_id))
-log("executor     : " .. tostring(info.executor))
-log("handler      : " .. tostring(entry.name or "?") .. "  (match: " .. tostring(matched_by) .. ")")
-log("scripts      : " .. table.concat(scripts, ", "))
-
-if matched_by == "fallback" then
-    log("resultado    : sem handler dedicado para este place, usando universal")
-else
-    log("resultado    : JOGO ENCONTRADO -> " .. tostring(entry.name or "?"))
+if #scripts == 0 then
+    log("sem script para este jogo. nada a executar.")
+    return
 end
-log("==========================================")
+
+debug("handler:", entry.name or "?", "| match:", matched_by)
 
 local results = run_scripts(scripts)
 genv.VELORA.scripts = results
@@ -315,11 +288,8 @@ for _, r in ipairs(results) do
     if not r.ok then failures = failures + 1 end
 end
 
-local elapsed = (os.clock() - started) * 1000
-
 if failures == 0 then
-    log(string.format("%s pronto em %.0f ms", entry.name or CONFIG.name, elapsed))
-    notify(CONFIG.name, string.format("%s carregado (%d script(s), %.0f ms)", entry.name or "Hub", #scripts, elapsed))
+    notify(CONFIG.name, string.format("%s carregado", tostring(entry.name or "script")))
 else
     notify(CONFIG.name, string.format("%d de %d script(s) falharam. Veja o console.", failures, #scripts))
 end

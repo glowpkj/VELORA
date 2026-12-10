@@ -14,8 +14,8 @@ O loader:
 
 1. Confere a versao remota em `version.lua` e se auto-atualiza se houver loader mais novo.
 2. Identifica o jogo atual: `PlaceId`, `GameId`, `JobId`, nome via MarketplaceService.
-3. Resolve o handler em `games.lua` na ordem: place exato -> entrada com `universe_id` -> universe -> default.
-4. Baixa e executa cada script do handler, com retry, cache-bust e traceback por script.
+3. Resolve o handler em `games.lua` na ordem: place exato -> entrada com `universe_id` -> universe.
+4. Sem script para o jogo: avisa no print e para. Com script: baixa e executa cada um, com retry, cache-bust e traceback.
 5. Publica o contexto em `getgenv().VELORA` e mostra um toast com o resultado.
 
 ## Estrutura
@@ -36,7 +36,7 @@ VELORA/
 ## Adicionar um jogo
 
 1. Copie `src/games/_template.lua` para `src/games/<slug>.lua` e implemente.
-2. Registre em `games.lua`:
+2. Registre em `games.lua` (scripts vazio = registrado, mas sem nada para rodar):
 
 ```lua
 places = {
@@ -82,7 +82,7 @@ $env:LUAU_EXE = "C:\caminho\luau.exe"
 .\tests\run_tests.ps1
 ```
 
-Cobrem: resolucao de handler (place > universe > default > fallback), isolamento de erro por script, plano carregado e comparacao de versao.
+Cobrem: resolucao de handler (place > universe), para quando o jogo nao tem script, isolamento de erro por script e comparacao de versao.
 
 ## Notas tecnicas
 

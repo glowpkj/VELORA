@@ -1,5 +1,5 @@
 return {
-    loader = "1.1.1",
+    loader = "1.2.0",
     hub = "0.3.0",
-    notes = "handler BloxStrike (place 114234929420007) + print de deteccao",
+    notes = "print minimo (executor/jogo/place id) e modo sem fallback: jogo sem script nao executa nada",
 }
