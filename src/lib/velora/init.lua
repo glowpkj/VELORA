@@ -11,6 +11,8 @@ local theme = req("src/lib/velora/theme.lua")
 local util = req("src/lib/velora/util.lua")
 local window = req("src/lib/velora/window.lua")
 local toggle = req("src/lib/velora/components/toggle.lua")
+local keybind = req("src/lib/velora/components/keybind.lua")
+local slider = req("src/lib/velora/components/slider.lua")
 
 local registry = genv.__VELORA_UI
 if type(registry) ~= "table" then
@@ -19,12 +21,14 @@ if type(registry) ~= "table" then
 end
 
 local V = {
-    version = "0.1.0",
+    version = "0.2.0",
     theme = theme,
     util = util,
     window = window,
     components = {
         toggle = toggle,
+        keybind = keybind,
+        slider = slider,
     },
 }
 

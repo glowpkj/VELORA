@@ -2,8 +2,10 @@
     VELORA handler: BloxStrike
 
     frontend: janela + toggles da biblioteca VELORA (src/lib/velora).
-    ESP: box (silhueta por parte), snapline, wallhack "velorahigh".
-    Aimbot: so na cabeca, ativa enquanto segura LeftAlt, so inimigos, FOV e parede checados.
+    ESP: box (silhueta por parte), snapline, wallhack "velorahigh", barra de vida.
+    Vida: le os atributos Health / MaxHealth / Dead do model em workspace.Characters.
+    Team check: cor do Highlight do time local + fallback por spawn (quem nasce perto).
+    Aimbot: so na cabeca, LeftAlt, so inimigos, FOV e parede checados.
 ]]
 
 local Players = game:GetService("Players")
@@ -32,9 +34,12 @@ local CONFIG = {
     esp_box = true,
     esp_snap = true,
     wallhack = true,
+    health_esp = true,
+    team_check = true,
+    spawn_team_radius = 60,
 
     aimbot = true,
-    aim_key = Enum.KeyCode.LeftAlt,
+    aim_key = Enum.UserInputType.MouseButton5,
     aim_fov = 150,
     aim_smooth = 0.3,
     aim_wall_check = true,
@@ -70,6 +75,16 @@ local drawing_ok = pcall(function()
     local probe = Drawing.new("Line")
     probe:Remove()
 end)
+
+local square_ok = drawing_ok and pcall(function()
+    local probe = Drawing.new("Square")
+    probe:Remove()
+end) or false
+
+local text_ok = drawing_ok and pcall(function()
+    local probe = Drawing.new("Text")
+    probe:Remove()
+end) or false
 
 local CORNERS = {
     Vector3.new(-0.5, -0.5, -0.5), Vector3.new(0.5, -0.5, -0.5),
@@ -189,6 +204,30 @@ local function create_entry()
         entry.snap.Visible = false
     end
 
+    if square_ok then
+        entry.hp_bg = Drawing.new("Square")
+        entry.hp_bg.Filled = true
+        entry.hp_bg.Thickness = 0
+        entry.hp_bg.Transparency = 1
+        entry.hp_bg.Visible = false
+
+        entry.hp_fill = Drawing.new("Square")
+        entry.hp_fill.Filled = true
+        entry.hp_fill.Thickness = 0
+        entry.hp_fill.Transparency = 1
+        entry.hp_fill.Visible = false
+    end
+
+    if text_ok then
+        entry.hp_text = Drawing.new("Text")
+        entry.hp_text.Size = 12
+        entry.hp_text.Center = true
+        entry.hp_text.Outline = true
+        entry.hp_text.OutlineColor = Color3.fromRGB(0, 0, 0)
+        entry.hp_text.Color = Color3.fromRGB(255, 255, 255)
+        entry.hp_text.Visible = false
+    end
+
     return entry
 end
 
@@ -199,6 +238,19 @@ local function destroy_entry(entry)
     if entry.snap then
         pcall(function() entry.snap:Remove() end)
     end
+    for _, key in ipairs({ "hp_bg", "hp_fill", "hp_text" }) do
+        local object = entry[key]
+        if object then
+            pcall(function() object:Remove() end)
+            entry[key] = nil
+        end
+    end
+end
+
+local function hide_health(entry)
+    if entry.hp_bg then entry.hp_bg.Visible = false end
+    if entry.hp_fill then entry.hp_fill.Visible = false end
+    if entry.hp_text then entry.hp_text.Visible = false end
 end
 
 local function hide_entry(entry)
@@ -208,6 +260,7 @@ local function hide_entry(entry)
     if entry.snap then
         entry.snap.Visible = false
     end
+    hide_health(entry)
     entry.rect = nil
 end
 
@@ -225,6 +278,56 @@ local function draw_box(entry, color, rect)
         line.To = Vector2.new(segment[3], segment[4])
         line.Color = color
         line.Visible = true
+    end
+end
+
+local function read_health(model, c)
+    local hp = model:GetAttribute("Health")
+    local max_hp = model:GetAttribute("MaxHealth")
+
+    if type(hp) ~= "number" then
+        hp = c.humanoid and c.humanoid.Health or 0
+    end
+    if type(max_hp) ~= "number" or max_hp <= 0 then
+        max_hp = c.humanoid and c.humanoid.MaxHealth or 100
+    end
+    if max_hp <= 0 then
+        max_hp = 100
+    end
+
+    return math.clamp(hp, 0, max_hp), max_hp
+end
+
+local function health_color(fraction)
+    return Color3.fromHSV(0.33 * math.clamp(fraction, 0, 1), 0.85, 1)
+end
+
+local function draw_health(entry, rect, hp, max_hp)
+    if not square_ok then
+        return
+    end
+
+    local fraction = math.clamp(hp / max_hp, 0, 1)
+    local bar_width = math.clamp(rect.max_x - rect.min_x, 40, 200)
+    local bar_height = 4
+    local center_x = (rect.min_x + rect.max_x) / 2
+    local x = center_x - bar_width / 2
+    local y = rect.min_y - 14
+
+    entry.hp_bg.Position = Vector2.new(x, y)
+    entry.hp_bg.Size = Vector2.new(bar_width, bar_height)
+    entry.hp_bg.Color = Color3.fromRGB(16, 16, 22)
+    entry.hp_bg.Visible = true
+
+    entry.hp_fill.Position = Vector2.new(x, y)
+    entry.hp_fill.Size = Vector2.new(bar_width * fraction, bar_height)
+    entry.hp_fill.Color = health_color(fraction)
+    entry.hp_fill.Visible = true
+
+    if entry.hp_text then
+        entry.hp_text.Position = Vector2.new(center_x, y - 14)
+        entry.hp_text.Text = tostring(math.ceil(hp))
+        entry.hp_text.Visible = true
     end
 end
 
@@ -293,6 +396,99 @@ local function collect_characters()
     return models
 end
 
+-- time local: cor do proprio Highlight. fallback: quem nasceu perto de mim no spawn.
+local local_team = { name = nil, at = 0 }
+local spawn_team = {}
+local spawn_conn = nil
+
+local function get_local_team_name()
+    local now = os.clock()
+    if now - local_team.at < 1 then
+        return local_team.name
+    end
+
+    local_team.at = now
+    local_team.name = nil
+
+    local character = local_player.Character
+    if character then
+        local highlight = character:FindFirstChildWhichIsA("Highlight", true)
+        if highlight then
+            local team = classify(highlight)
+            if team then
+                local_team.name = team.name
+            end
+        end
+    end
+
+    return local_team.name
+end
+
+local function mark_spawn_teammates()
+    local character = local_player.Character
+    if not character then
+        return
+    end
+
+    task.delay(1.5, function()
+        if not character.Parent then
+            return
+        end
+
+        local root = character:FindFirstChild("HumanoidRootPart")
+        if not root then
+            return
+        end
+
+        local found = {}
+        local folder = Workspace:FindFirstChild("Characters")
+        if folder then
+            for _, model in ipairs(folder:GetChildren()) do
+                if model:IsA("Model") and model ~= character then
+                    local other = model:FindFirstChild("HumanoidRootPart")
+                    if other and (other.Position - root.Position).Magnitude <= CONFIG.spawn_team_radius then
+                        found[model.Name] = true
+                    end
+                end
+            end
+        end
+
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= local_player and player.Character and player.Character.Parent then
+                local other = player.Character:FindFirstChild("HumanoidRootPart")
+                if other and (other.Position - root.Position).Magnitude <= CONFIG.spawn_team_radius then
+                    found[player.Name] = true
+                end
+            end
+        end
+
+        spawn_team = found
+    end)
+end
+
+local function is_teammate(model, c)
+    if not CONFIG.team_check then
+        return false
+    end
+
+    c = c or get_cache(model, os.clock())
+
+    local my_team = get_local_team_name()
+    if my_team and c.highlight then
+        local team = classify(c.highlight)
+        if team and team.name == my_team then
+            return true
+        end
+    end
+
+    return spawn_team[model.Name] == true
+end
+
+spawn_conn = local_player.CharacterAdded:Connect(mark_spawn_teammates)
+if local_player.Character then
+    mark_spawn_teammates()
+end
+
 local pool = {}
 local first_error_shown = false
 
@@ -309,20 +505,20 @@ local function update_esp(dt)
     local seen = {}
 
     for model in pairs(collect_characters()) do
-        local c = get_cache(model)
-        local highlight = c.highlight
+        local c = get_cache(model, now)
 
         local team = nil
-        if highlight then
+        local dead = model:GetAttribute("Dead") == true
+        if not dead and c.highlight then
             local humanoid = c.humanoid
             if (not humanoid) or humanoid.Health > 0 then
-                team = classify(highlight)
+                team = classify(c.highlight)
             end
         end
 
         local entry = pool[model]
 
-        if team then
+        if team and not is_teammate(model, c) then
             seen[model] = true
 
             if CONFIG.wallhack then
@@ -331,7 +527,7 @@ local function update_esp(dt)
                 remove_wallhack(c)
             end
 
-            if drawing_ok and (CONFIG.esp_box or CONFIG.esp_snap) then
+            if drawing_ok and (CONFIG.esp_box or CONFIG.esp_snap or CONFIG.health_esp) then
                 if not entry then
                     entry = create_entry()
                     pool[model] = entry
@@ -360,6 +556,13 @@ local function update_esp(dt)
                             entry.snap.Visible = true
                         elseif entry.snap then
                             entry.snap.Visible = false
+                        end
+
+                        if CONFIG.health_esp then
+                            local hp, max_hp = read_health(model, c)
+                            draw_health(entry, entry.rect, hp, max_hp)
+                        else
+                            hide_health(entry)
                         end
                     elseif entry then
                         hide_entry(entry)
@@ -404,31 +607,6 @@ local aim_params = RaycastParams.new()
 aim_params.FilterType = Enum.RaycastFilterType.Exclude
 aim_params.IgnoreWater = true
 
-local local_team = { name = nil, at = 0 }
-
-local function get_local_team_name()
-    local now = os.clock()
-    if now - local_team.at < 1 then
-        return local_team.name
-    end
-
-    local_team.at = now
-    local_team.name = nil
-
-    local character = local_player.Character
-    if character then
-        local highlight = character:FindFirstChildWhichIsA("Highlight", true)
-        if highlight then
-            local team = classify(highlight)
-            if team then
-                local_team.name = team.name
-            end
-        end
-    end
-
-    return local_team.name
-end
-
 local function can_see(camera, character, target_pos)
     local filter = { character }
     if local_player.Character then
@@ -445,7 +623,6 @@ local function find_head_target(camera)
     local viewport = camera.ViewportSize
     local center = Vector2.new(viewport.X / 2, viewport.Y / 2)
     local eye = camera.CFrame.Position
-    local my_team = get_local_team_name()
 
     local best_pos, best_score = nil, CONFIG.aim_fov
 
@@ -454,31 +631,20 @@ local function find_head_target(camera)
             local character = player.Character
             if character and character.Parent then
                 local humanoid = character:FindFirstChildWhichIsA("Humanoid", true)
-                if humanoid and humanoid.Health > 0 then
+                local dead = character:GetAttribute("Dead") == true
+                if humanoid and humanoid.Health > 0 and not dead then
                     local head = character:FindFirstChild("Head")
-                    if head and head:IsA("BasePart") then
-                        local skip = false
-
-                        if my_team then
-                            local highlight = character:FindFirstChildWhichIsA("Highlight", true)
-                            local team = highlight and classify(highlight)
-                            if team and team.name == my_team then
-                                skip = true
-                            end
-                        end
-
-                        if not skip then
-                            local head_pos = head.Position
-                            if (head_pos - eye).Magnitude <= CONFIG.aim_max_distance then
-                                local screen, on_screen = camera:WorldToViewportPoint(head_pos)
-                                if on_screen and screen.Z > 0 then
-                                    local score = (Vector2.new(screen.X, screen.Y) - center).Magnitude
-                                    if score <= best_score then
-                                        if not CONFIG.aim_wall_check
-                                            or can_see(camera, character, head_pos) then
-                                            best_pos = head_pos
-                                            best_score = score
-                                        end
+                    if head and head:IsA("BasePart") and not is_teammate(character) then
+                        local head_pos = head.Position
+                        if (head_pos - eye).Magnitude <= CONFIG.aim_max_distance then
+                            local screen, on_screen = camera:WorldToViewportPoint(head_pos)
+                            if on_screen and screen.Z > 0 then
+                                local score = (Vector2.new(screen.X, screen.Y) - center).Magnitude
+                                if score <= best_score then
+                                    if not CONFIG.aim_wall_check
+                                        or can_see(camera, character, head_pos) then
+                                        best_pos = head_pos
+                                        best_score = score
                                     end
                                 end
                             end
@@ -492,11 +658,31 @@ local function find_head_target(camera)
     return best_pos
 end
 
+local function is_aim_held()
+    local bind = CONFIG.aim_key
+    if typeof(bind) ~= "EnumItem" then
+        return false
+    end
+
+    if bind.EnumType == Enum.KeyCode then
+        return UserInputService:IsKeyDown(bind)
+    end
+
+    if bind.EnumType == Enum.UserInputType then
+        local ok, pressed = pcall(function()
+            return UserInputService:IsMouseButtonPressed(bind)
+        end)
+        return ok and pressed or false
+    end
+
+    return false
+end
+
 local function update_aim(dt)
     if not CONFIG.aimbot then
         return
     end
-    if not UserInputService:IsKeyDown(CONFIG.aim_key) then
+    if not is_aim_held() then
         return
     end
 
@@ -523,7 +709,7 @@ local function build_ui()
     end
 
     local V = ctx.require("src/lib/velora/init.lua")
-    local win = V.open({ title = "VELORA - BloxStrike" })
+    local win = V.open({ title = "VELORA - BloxStrike", height = 500 })
     V.util.list(win.content, 6)
 
     V.components.toggle(win.content, {
@@ -541,6 +727,13 @@ local function build_ui()
     })
 
     V.components.toggle(win.content, {
+        name = "ESPHealth",
+        text = "ESP vida",
+        default = CONFIG.health_esp,
+        on_change = function(value) CONFIG.health_esp = value end,
+    })
+
+    V.components.toggle(win.content, {
         name = "Wallhack",
         text = "Wallhack (velorahigh)",
         default = CONFIG.wallhack,
@@ -548,10 +741,44 @@ local function build_ui()
     })
 
     V.components.toggle(win.content, {
+        name = "TeamCheck",
+        text = "Team check",
+        default = CONFIG.team_check,
+        on_change = function(value) CONFIG.team_check = value end,
+    })
+
+    V.components.toggle(win.content, {
         name = "Aimbot",
-        text = "Aimbot cabeca (LeftAlt)",
+        text = "Aimbot cabeca",
         default = CONFIG.aimbot,
         on_change = function(value) CONFIG.aimbot = value end,
+    })
+
+    V.components.keybind(win.content, {
+        name = "AimKey",
+        text = "Tecla da mira",
+        default = CONFIG.aim_key,
+        on_change = function(value) CONFIG.aim_key = value end,
+    })
+
+    V.components.slider(win.content, {
+        name = "AimFov",
+        text = "FOV da mira",
+        min = 30,
+        max = 400,
+        step = 5,
+        default = CONFIG.aim_fov,
+        on_change = function(value) CONFIG.aim_fov = value end,
+    })
+
+    V.components.slider(win.content, {
+        name = "AimSmooth",
+        text = "Suavizacao",
+        min = 0.05,
+        max = 1,
+        step = 0.05,
+        default = CONFIG.aim_smooth,
+        on_change = function(value) CONFIG.aim_smooth = value end,
     })
 end
 
@@ -579,13 +806,16 @@ task.delay(2, function()
         end
     end
     print(string.format(
-        "[VELORA:bloxstrike] personagens: %d | alvos: %d | drawing: %s",
-        total, matched, drawing_ok and "on" or "off"
+        "[VELORA:bloxstrike] personagens: %d | alvos: %d | drawing: %s | time: %s",
+        total, matched, drawing_ok and "on" or "off", tostring(get_local_team_name() or "?")
     ))
 end)
 
 local function cleanup()
     esp_connection:Disconnect()
+    if spawn_conn then
+        spawn_conn:Disconnect()
+    end
     pcall(function()
         RunService:UnbindFromRenderStep("VELORA_BLOXSTRIKE_AIM")
     end)

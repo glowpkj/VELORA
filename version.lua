@@ -1,4 +1,4 @@
 return {
-    version = "0.0.3",
-    notes = "aimbot head (LeftAlt) + UI da biblioteca no handler BloxStrike; componente toggle na lib",
+    version = "0.0.4",
+    notes = "ESP vida (Health/MaxHealth), team check (highlight + spawn), mira default MB5, componentes keybind e slider",
 }
