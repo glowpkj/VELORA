@@ -1,5 +1,5 @@
 -- VELORA UI — componente: keybind (linha que mostra e captura tecla/botao)
--- uso: local bind = V.components.keybind(parent, { text = "Mira", default = Enum.UserInputType.MouseButton5, on_change = fn })
+-- uso: local bind = V.components.keybind(parent, { text = "Mira", default = Enum.KeyCode.LeftAlt, on_change = fn })
 
 local genv = (getgenv and getgenv()) or _G
 local req = genv.VELORA.require
