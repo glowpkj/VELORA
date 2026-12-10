@@ -1,5 +1,5 @@
 --[[
-    VELORA loader v1.2.0
+    VELORA loader v1.2.1
     uso: loadstring(game:HttpGet("https://raw.githubusercontent.com/glowpkj/VELORA/main/loader.lua"))()
 
     fluxo:
@@ -11,7 +11,7 @@
 
 local CONFIG = {
     name = "VELORA",
-    version = "1.2.0",
+    version = "1.2.1",
     raw = "https://raw.githubusercontent.com/glowpkj/VELORA/main/",
     manifest_path = "games.lua",
     version_path = "version.lua",
@@ -268,6 +268,31 @@ genv.VELORA = {
     scripts = {},
     loaded_at = os.time(),
 }
+
+-- modulos do projeto: baixa, compila e cacheia por caminho
+local module_cache = {}
+genv.VELORA.require = function(path)
+    local cached = module_cache[path]
+    if cached ~= nil then
+        return cached
+    end
+    local source = fetch(path)
+    if not source then
+        error("modulo nao encontrado: " .. tostring(path), 2)
+    end
+    local chunk, compile_err = compile_chunk(source, path)
+    if not chunk then
+        error(compile_err, 2)
+    end
+    local ok, result = xpcall(chunk, function(e)
+        return debug.traceback(tostring(e), 2)
+    end)
+    if not ok then
+        error(result, 2)
+    end
+    module_cache[path] = result
+    return result
+end
 
 log("executor : " .. tostring(info.executor))
 log("jogo     : " .. tostring(info.place_name))

@@ -9,7 +9,7 @@ return {
         },
         [123974602339071] = {
             name = "[UP] Apenas uma base.",
-            scripts = {},
+            scripts = { "src/tests/frontend_test.lua" },
         },
     },
 
