@@ -1,14 +1,20 @@
 --[[
-    VELORA handler: Blade Ball (place 13772394625)
+    VELORA handler: Blade Ball (place 13772394625 / 16456370330)
 
     bola: workspace.Balls -> BasePart com atributo realBall = true
           (as bolas nascem com nome numerico aleatorio; o atributo e o que vale)
+          o atributo target diz quem a bola esta mirando
 
     hitbox: part "velorahitbox" em forma de bola (esfera), soldada no
             HumanoidRootPart. criada ao iniciar e recriada a cada respawn.
+            pode ser escondida pelo toggle (o alcance continua valendo).
 
-    auto attack ball: quando a bola real entra na hitbox, dispara o clique
-                      (parry/swing) com cooldown para nao spammar.
+    auto attack ball: clique disparado quando alguma bola real entra no
+                      alcance da hitbox, cruza o caminho dela entre dois
+                      frames ou esta em rota de colisao prevista. a mira do
+                      clique vai pro ponto da bola na tela.
+
+    debug: so aparece quando o atributo target da bola e o seu nome.
 ]]
 
 local Players = game:GetService("Players")
@@ -26,16 +32,15 @@ end
 
 local CONFIG = {
     auto_attack = true,
-    attack_cooldown = 0.3,
-    show_hitbox = true,
+    attack_cooldown = 0.25,
+    hit_window = 0.35,
 
+    show_hitbox = true,
     hitbox_name = "velorahitbox",
     hitbox_diameter = 24,
 
     debug = true,
 }
-
-local next_debug = 0
 
 local function log(...)
     if not CONFIG.debug then
@@ -121,16 +126,16 @@ local function watch_character(model)
 end
 
 -- ---------------------------------------------------------------------------
--- deteccao da bola
+-- deteccao das bolas
 -- ---------------------------------------------------------------------------
 
-local function find_real_ball(origin)
+local function find_real_balls()
     local folder = Workspace:FindFirstChild("Balls")
     if not folder then
-        return nil
+        return {}
     end
 
-    local best, best_distance = nil, math.huge
+    local list = {}
     for _, object in ipairs(folder:GetChildren()) do
         local part = object
         if not object:IsA("BasePart") then
@@ -139,17 +144,10 @@ local function find_real_ball(origin)
         if part
             and part:GetAttribute("realBall") == true
             and part.Parent ~= nil then
-            local distance = 0
-            if origin then
-                distance = (part.Position - origin).Magnitude
-            end
-            if distance < best_distance then
-                best, best_distance = part, distance
-            end
+            list[#list + 1] = part
         end
     end
-
-    return best
+    return list
 end
 
 local function ball_radius(ball)
@@ -161,16 +159,35 @@ end
 -- ataque
 -- ---------------------------------------------------------------------------
 
-local next_attack = 0
-local last_ball = nil
-local last_ball_pos = nil
+local function click_position(ball)
+    local screen_x, screen_y = 0, 0
 
-local function attack()
+    pcall(function()
+        local camera = Workspace.CurrentCamera
+        if not camera then
+            return
+        end
+        local point, on_screen = camera:WorldToViewportPoint(ball.Position)
+        if on_screen then
+            screen_x, screen_y = math.floor(point.X), math.floor(point.Y)
+        else
+            local viewport = camera.ViewportSize
+            screen_x, screen_y = math.floor(viewport.X / 2), math.floor(viewport.Y / 2)
+        end
+    end)
+
+    return screen_x, screen_y
+end
+
+local function attack(ball)
+    local screen_x, screen_y = click_position(ball)
+
     local methods = {
         function()
             local input = game:GetService("VirtualInputManager")
-            input:SendMouseButtonEvent(0, 0, 0, true, game, 0)
-            input:SendMouseButtonEvent(0, 0, 0, false, game, 0)
+            pcall(function() input:SendMouseMoveEvent(screen_x, screen_y, 0) end)
+            input:SendMouseButtonEvent(screen_x, screen_y, 0, true, game, 0)
+            input:SendMouseButtonEvent(screen_x, screen_y, 0, false, game, 0)
             return "VirtualInputManager"
         end,
         function()
@@ -179,7 +196,7 @@ local function attack()
         end,
         function()
             local virtual_user = game:GetService("VirtualUser")
-            virtual_user:ClickButton1(Vector2.new(0, 0))
+            virtual_user:ClickButton1(Vector2.new(screen_x, screen_y))
             return "VirtualUser"
         end,
     }
@@ -193,6 +210,15 @@ local function attack()
 
     return nil
 end
+
+-- ---------------------------------------------------------------------------
+-- loop principal
+-- ---------------------------------------------------------------------------
+
+local next_attack = 0
+local next_debug = 0
+local ball_state = {}
+local target_ball = nil
 
 local function update(dt)
     if not CONFIG.auto_attack then
@@ -226,67 +252,119 @@ local function update(dt)
     end
 
     local now = os.clock()
-    local ball = find_real_ball(hrp.Position)
+    local center = hrp.Position
     local reach = CONFIG.hitbox_diameter / 2
 
-    if not ball then
-        if CONFIG.debug and now >= next_debug then
-            next_debug = now + 1
-            log("nenhuma bola real em workspace.Balls")
-        end
-        last_ball, last_ball_pos = nil, nil
-        return
+    local balls = find_real_balls()
+    local alive = {}
+    for _, ball in ipairs(balls) do
+        alive[ball] = true
     end
-
-    local ball_pos = ball.Position
-    local center = hrp.Position
-    local distance = (ball_pos - center).Magnitude
-    local radius = ball_radius(ball)
-
-    -- varredura do caminho percorrido: bola rapida nao "atravessa" a hitbox
-    -- entre dois frames sem ser vista
-    local swept_hit = false
-    if last_ball == ball and last_ball_pos then
-        local dx = ball_pos.X - last_ball_pos.X
-        local dy = ball_pos.Y - last_ball_pos.Y
-        local dz = ball_pos.Z - last_ball_pos.Z
-        local len2 = dx * dx + dy * dy + dz * dz
-        if len2 > 0 then
-            local t = math.clamp(
-                ((center.X - last_ball_pos.X) * dx
-                    + (center.Y - last_ball_pos.Y) * dy
-                    + (center.Z - last_ball_pos.Z) * dz) / len2,
-                0,
-                1
-            )
-            local cx = last_ball_pos.X + dx * t
-            local cy = last_ball_pos.Y + dy * t
-            local cz = last_ball_pos.Z + dz * t
-            local sx = cx - center.X
-            local sy = cy - center.Y
-            local sz = cz - center.Z
-            swept_hit = math.sqrt(sx * sx + sy * sy + sz * sz) - radius <= reach
+    for ball in pairs(ball_state) do
+        if not alive[ball] then
+            ball_state[ball] = nil
         end
     end
 
-    last_ball = ball
-    last_ball_pos = ball_pos
+    local clicavel, motivo, clicavel_dist = nil, nil, nil
+    local alvo = nil
 
-    local inside = (distance - radius <= reach) or swept_hit
+    for _, ball in ipairs(balls) do
+        local pos = ball.Position
+        local radius = ball_radius(ball)
+        local distance = (pos - center).Magnitude
+        local state = ball_state[ball]
 
-    if CONFIG.debug and now >= next_debug then
-        next_debug = now + 1
-        log(string.format(
-            "bola %s | alvo %s | dist %.1f | raio %d | dentro %s",
-            tostring(ball.Name),
-            tostring(ball:GetAttribute("target")),
-            distance,
-            reach,
-            tostring(inside)
-        ))
+        local velocity = nil
+        if state and now > state.time + 0.001 then
+            local inv = 1 / (now - state.time)
+            velocity = {
+                x = (pos.X - state.pos.X) * inv,
+                y = (pos.Y - state.pos.Y) * inv,
+                z = (pos.Z - state.pos.Z) * inv,
+            }
+        end
+
+        -- varredura do caminho percorrido entre dois frames: bola rapida nao
+        -- "atravessa" a hitbox sem ser vista
+        local swept_hit = false
+        if state then
+            local dx = pos.X - state.pos.X
+            local dy = pos.Y - state.pos.Y
+            local dz = pos.Z - state.pos.Z
+            local len2 = dx * dx + dy * dy + dz * dz
+            if len2 > 0 then
+                local t = math.clamp(
+                    ((center.X - state.pos.X) * dx
+                        + (center.Y - state.pos.Y) * dy
+                        + (center.Z - state.pos.Z) * dz) / len2,
+                    0,
+                    1
+                )
+                local cx = state.pos.X + dx * t - center.X
+                local cy = state.pos.Y + dy * t - center.Y
+                local cz = state.pos.Z + dz * t - center.Z
+                swept_hit = math.sqrt(cx * cx + cy * cy + cz * cz) - radius <= reach
+            end
+        end
+
+        ball_state[ball] = { pos = pos, time = now }
+
+        local inside = distance - radius <= reach or swept_hit
+        local previsto, impacto = false, nil
+
+        -- quando a bola esta em rota de colisao: clica antes dela ser
+        -- removida pelo jogo no impacto (o jogo apaga a bola no mesmo frame)
+        if velocity then
+            local vx, vy, vz = velocity.x, velocity.y, velocity.z
+            local speed2 = vx * vx + vy * vy + vz * vz
+            if speed2 > 1 then
+                local rx, ry, rz = center.X - pos.X, center.Y - pos.Y, center.Z - pos.Z
+                impacto = (rx * vx + ry * vy + rz * vz) / speed2
+                if impacto >= 0 and impacto <= CONFIG.hit_window then
+                    local mx = pos.X + vx * impacto - center.X
+                    local my = pos.Y + vy * impacto - center.Y
+                    local mz = pos.Z + vz * impacto - center.Z
+                    previsto = math.sqrt(mx * mx + my * my + mz * mz) - radius <= reach
+                end
+            end
+        end
+
+        if ball:GetAttribute("target") == local_player.Name then
+            alvo = alvo or ball
+        end
+
+        if not clicavel and (inside or previsto) then
+            clicavel = ball
+            clicavel_dist = distance
+            motivo = inside and "dentro" or string.format("previsto %.2fs", impacto or 0)
+        end
     end
 
-    if not inside then
+    if CONFIG.debug then
+        if alvo then
+            if target_ball ~= alvo then
+                target_ball = alvo
+                log("alvo em voce: bola", tostring(alvo.Name),
+                    string.format("| dist %.1f", (alvo.Position - center).Magnitude))
+            end
+            if now >= next_debug then
+                next_debug = now + 1
+                local distance = (alvo.Position - center).Magnitude
+                local inside = distance - ball_radius(alvo) <= reach
+                log(string.format(
+                    "bola %s | dist %.1f | dentro %s",
+                    tostring(alvo.Name),
+                    distance,
+                    tostring(inside)
+                ))
+            end
+        else
+            target_ball = nil
+        end
+    end
+
+    if not clicavel then
         return
     end
 
@@ -295,8 +373,10 @@ local function update(dt)
     end
     next_attack = now + CONFIG.attack_cooldown
 
-    local method = attack()
-    log("clique na bola", tostring(ball.Name), string.format("dist %.1f", distance), "| via", tostring(method))
+    local method = attack(clicavel)
+    log("clique na bola", tostring(clicavel.Name),
+        string.format("dist %.1f", clicavel_dist), "|", motivo,
+        "| via", tostring(method))
 end
 
 -- ---------------------------------------------------------------------------
