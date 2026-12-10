@@ -1,4 +1,4 @@
 return {
-    version = "0.0.10",
-    notes = "transportes HTTP com request primeiro e headers no-cache, loader ignora cache do HttpGet",
+    version = "0.0.11",
+    notes = "bootstrap por commit sha: caminho imutavel, cache de executor ignorado",
 }

@@ -1,17 +1,17 @@
 --[[
-    VELORA loader v0.0.6
-    uso: loadstring(game:HttpGet("https://raw.githubusercontent.com/glowpkj/VELORA/main/loader.lua"))()
+    VELORA loader v0.0.11
+    uso: bootstrap do repositorio (o caminho vem por commit sha, sem cache de executor)
 
     fluxo:
       1. auto-update pelo version.lua
       2. identifica jogo: executor, nome e PlaceId
       3. procura handler no games.lua (place -> universe)
-      4. sem script para o jogo: avisa e para. com script: baixa e executa.
+      4. sem handler: executa o universal (src/games/universal.lua).
 ]]
 
 local CONFIG = {
     name = "VELORA",
-    version = "0.0.10",
+    version = "0.0.11",
     raw = "https://raw.githubusercontent.com/glowpkj/VELORA/main/",
     manifest_path = "games.lua",
     version_path = "version.lua",
@@ -22,6 +22,12 @@ local CONFIG = {
 
 local genv = (getgenv and getgenv()) or _G
 local compile = loadstring or load
+
+-- caminho imutavel por commit: fura cache por caminho de alguns executores
+local commit = genv.__VELORA_COMMIT
+if type(commit) == "string" and commit:match("^%x+$") then
+    CONFIG.raw = "https://raw.githubusercontent.com/glowpkj/VELORA/" .. commit .. "/"
+end
 
 local function log(...)
     print(...)
