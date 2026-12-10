@@ -1,11 +1,16 @@
+
 -- VELORA UI — componente: keybind (linha que mostra e captura tecla/botao)
 -- uso: local bind = V.components.keybind(parent, { text = "Mira", default = Enum.KeyCode.LeftAlt, on_change = fn })
+-- animacoes: hover/press na linha, valor pulsando enquanto escuta, "pop" ao
+-- trocar a tecla e entrada em cascata.
 
 local genv = (getgenv and getgenv()) or _G
 local req = genv.VELORA.require
 local theme = req("src/lib/velora/theme.lua")
 local util = req("src/lib/velora/util.lua")
+local anim = req("src/lib/velora/anim.lua")
 
+local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local Keybind = {}
@@ -43,6 +48,7 @@ function Keybind.new(parent, config)
     local value = config.default or Enum.KeyCode.LeftAlt
     local listening = false
     local listener = nil
+    local pulse = nil
 
     local row = Instance.new("TextButton")
     row.Name = config.name or "Keybind"
@@ -65,11 +71,12 @@ function Keybind.new(parent, config)
     label.TextXAlignment = Enum.TextXAlignment.Left
     label.Parent = row
 
+    -- ancorado no centro-direita para o "pop" crescer sem deslocar
     local value_label = Instance.new("TextLabel")
     value_label.Name = "Value"
-    value_label.AnchorPoint = Vector2.new(1, 0)
+    value_label.AnchorPoint = Vector2.new(1, 0.5)
     value_label.Size = UDim2.fromOffset(80, 20)
-    value_label.Position = UDim2.new(1, -theme.size.padding, 0.5, -10)
+    value_label.Position = UDim2.new(1, -theme.size.padding, 0.5, 0)
     value_label.BackgroundTransparency = 1
     value_label.Font = theme.font.title
     value_label.Text = enum_label(value)
@@ -78,9 +85,30 @@ function Keybind.new(parent, config)
     value_label.TextXAlignment = Enum.TextXAlignment.Right
     value_label.Parent = row
 
+    local value_scale = Instance.new("UIScale")
+    value_scale.Parent = value_label
+
+    local pop = anim.spring(1, 22, 0.6, function(v)
+        value_scale.Scale = v
+    end)
+
+    local function kick(from)
+        pop:snap(from)
+        pop:to(1)
+    end
+
+    local function stop_pulse()
+        if pulse then
+            pulse:Cancel()
+            pulse = nil
+        end
+        TweenService:Create(value_label, anim.info.hover, { TextTransparency = 0 }):Play()
+    end
+
     local function stop_listen()
         listening = false
-        value_label.TextColor3 = theme.colors.accent
+        stop_pulse()
+        TweenService:Create(value_label, anim.info.hover, { TextColor3 = theme.colors.accent }):Play()
         if listener then
             listener:Disconnect()
             listener = nil
@@ -90,6 +118,7 @@ function Keybind.new(parent, config)
     local function apply(new_value)
         value = new_value
         value_label.Text = enum_label(value)
+        kick(1.3)
         if config.on_change then
             config.on_change(value)
         end
@@ -103,7 +132,16 @@ function Keybind.new(parent, config)
 
         listening = true
         value_label.Text = "..."
-        value_label.TextColor3 = theme.colors.text
+        kick(1.15)
+        TweenService:Create(value_label, anim.info.hover, { TextColor3 = theme.colors.text }):Play()
+
+        -- pulsa enquanto espera uma tecla
+        pulse = TweenService:Create(
+            value_label,
+            TweenInfo.new(0.7, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+            { TextTransparency = 0.6 }
+        )
+        pulse:Play()
 
         listener = UserInputService.InputBegan:Connect(function(input, game_processed)
             if not listening then
@@ -134,6 +172,8 @@ function Keybind.new(parent, config)
         end)
     end
 
+    anim.interactive(row, theme.colors.row, theme.colors.row_hover, theme.colors.row_press)
+
     local self = setmetatable({
         row = row,
         label = label,
@@ -142,11 +182,14 @@ function Keybind.new(parent, config)
         set = apply,
         destroy = function()
             stop_listen()
+            pop:destroy()
             row:Destroy()
         end,
     }, Keybind)
 
     row.MouseButton1Click:Connect(start_listen)
+
+    anim.enter_row(row)
 
     return self
 end

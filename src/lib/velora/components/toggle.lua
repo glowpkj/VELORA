@@ -1,24 +1,27 @@
--- VELORA UI — componente: toggle (linha com switch)
+
+-- VELORA UI — componente: toggle (linha com switch estilo iOS)
 -- uso: local toggle = V.components.toggle(parent, { text = "ESP", default = true, on_change = fn })
+-- animacoes: knob com mola (quica leve), estica ao pressionar, cor do pill suave,
+-- hover/press na linha e entrada em cascata.
 
 local genv = (getgenv and getgenv()) or _G
 local req = genv.VELORA.require
 local theme = req("src/lib/velora/theme.lua")
 local util = req("src/lib/velora/util.lua")
-
-local TweenService = game:GetService("TweenService")
+local anim = req("src/lib/velora/anim.lua")
 
 local Toggle = {}
 Toggle.__index = Toggle
 
-local function apply_visuals(pill, knob, value)
-    pill.BackgroundColor3 = value and theme.colors.accent or theme.colors.off
-    local goal = value
-        and UDim2.new(1, -14, 0.5, -6)
-        or UDim2.new(0, 2, 0.5, -6)
-    TweenService:Create(knob, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-        Position = goal,
-    }):Play()
+local PILL_W, PILL_H = 32, 16
+local KNOB_H = 12
+local KNOB_REST, KNOB_PRESS = 12, 17
+local EDGE = 2
+
+local function round(instance)
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0.5, 0)
+    corner.Parent = instance
 end
 
 function Toggle.new(parent, config)
@@ -47,32 +50,73 @@ function Toggle.new(parent, config)
     label.Parent = row
 
     local pill = Instance.new("Frame")
-    pill.Size = UDim2.fromOffset(32, 16)
-    pill.Position = UDim2.new(1, -42, 0.5, -8)
+    pill.Size = UDim2.fromOffset(PILL_W, PILL_H)
+    pill.Position = UDim2.new(1, -42, 0.5, -PILL_H / 2)
     pill.BackgroundColor3 = theme.colors.off
     pill.BorderSizePixel = 0
     pill.Parent = row
-    util.corner(pill, 8)
+    round(pill)
 
     local knob = Instance.new("Frame")
-    knob.Size = UDim2.fromOffset(12, 12)
-    knob.Position = value
-        and UDim2.new(1, -14, 0.5, -6)
-        or UDim2.new(0, 2, 0.5, -6)
+    knob.AnchorPoint = Vector2.new(0, 0.5)
     knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
     knob.BorderSizePixel = 0
     knob.Parent = pill
-    util.corner(knob, 6)
+    round(knob)
 
-    apply_visuals(pill, knob, value)
+    local progress = value and 1 or 0
+    local knob_w = KNOB_REST
+
+    local function render()
+        local left = EDGE + progress * (PILL_W - EDGE * 2 - knob_w)
+        knob.Size = UDim2.new(knob_w / PILL_W, 0, KNOB_H / PILL_H, 0)
+        knob.Position = UDim2.new(left / PILL_W, 0, 0.5, 0)
+        pill.BackgroundColor3 = theme.colors.off:Lerp(theme.colors.accent, math.clamp(progress, 0, 1))
+    end
+
+    -- mola do deslize (quica de leve) e mola do "esticar" ao pressionar
+    local move = anim.spring(progress, 18, 0.58, function(v)
+        progress = v
+        render()
+    end)
+    local stretch = anim.spring(knob_w, 24, 0.8, function(v)
+        knob_w = v
+        render()
+    end)
+    render()
 
     local function set(new_value)
         value = not not new_value
-        apply_visuals(pill, knob, value)
+        move:to(value and 1 or 0)
         if config.on_change then
             config.on_change(value)
         end
     end
+
+    anim.interactive(row, theme.colors.row, theme.colors.row_hover, theme.colors.row_press)
+
+    local function is_pointer(input)
+        return input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch
+    end
+
+    row.InputBegan:Connect(function(input)
+        if is_pointer(input) then
+            stretch:to(KNOB_PRESS)
+        end
+    end)
+    row.InputEnded:Connect(function(input)
+        if is_pointer(input) then
+            stretch:to(KNOB_REST)
+        end
+    end)
+    row.MouseLeave:Connect(function()
+        stretch:to(KNOB_REST)
+    end)
+
+    row.MouseButton1Click:Connect(function()
+        set(not value)
+    end)
 
     local self = setmetatable({
         row = row,
@@ -82,13 +126,13 @@ function Toggle.new(parent, config)
         get = function() return value end,
         set = set,
         destroy = function()
+            move:destroy()
+            stretch:destroy()
             row:Destroy()
         end,
     }, Toggle)
 
-    row.MouseButton1Click:Connect(function()
-        set(not value)
-    end)
+    anim.enter_row(row)
 
     return self
 end

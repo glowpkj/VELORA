@@ -1,4 +1,4 @@
 return {
-    version = "0.0.11",
-    notes = "bootstrap por commit sha: caminho imutavel, cache de executor ignorado",
+    version = "0.0.12",
+    notes = "frontend novo (molas, anim e background refeitos), RightShift restaurado, components como funcao",
 }

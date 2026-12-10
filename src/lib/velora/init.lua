@@ -1,9 +1,10 @@
+
 -- VELORA UI — entrada da biblioteca
 -- uso: local V = getgenv().VELORA.require("src/lib/velora/init.lua")
 --       local win = V.open({ title = "Meu jogo" })
 --
--- ao carregar, se nada estiver aberto, a janela padrao ja sobe ativa.
--- RightShift abre/fecha a interface. trocar com V.set_toggle_key(Enum.KeyCode.X).
+-- ao carregar, se nada estiver aberto, a janela padrao ja sobe ativa
+-- (com animacao de abertura).
 
 local genv = (getgenv and getgenv()) or _G
 local req = genv.VELORA.require
@@ -12,6 +13,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local theme = req("src/lib/velora/theme.lua")
 local util = req("src/lib/velora/util.lua")
+local anim = req("src/lib/velora/anim.lua")
 local window = req("src/lib/velora/window.lua")
 local toggle = req("src/lib/velora/components/toggle.lua")
 local keybind = req("src/lib/velora/components/keybind.lua")
@@ -24,9 +26,10 @@ if type(registry) ~= "table" then
 end
 
 local V = {
-    version = "0.2.2",
+    version = "0.3.1",
     theme = theme,
     util = util,
+    anim = anim,
     window = window,
     components = {
         toggle = function(parent, config)
@@ -41,11 +44,12 @@ local V = {
     },
 }
 
+-- fecha a janela atual com animacao (e destroi ao terminar)
 local function close_current()
     local current = registry.current
     if current then
-        pcall(function() current:destroy() end)
         registry.current = nil
+        pcall(function() current:close() end)
     end
 end
 
@@ -82,10 +86,10 @@ function V.toggle()
     if not current then
         return
     end
-    if current.gui.Enabled then
-        current:hide()
-    else
+    if current.state == "closed" or current.state == "closing" then
         current:show()
+    else
+        current:hide()
     end
 end
 

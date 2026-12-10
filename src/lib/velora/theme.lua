@@ -8,6 +8,8 @@ return {
         header = Color3.fromRGB(26, 26, 35),
         body = Color3.fromRGB(16, 16, 21),
         row = Color3.fromRGB(28, 28, 38),
+        row_hover = Color3.fromRGB(35, 35, 48),
+        row_press = Color3.fromRGB(44, 44, 60),
         accent = Color3.fromRGB(124, 92, 255),
         accent_soft = Color3.fromRGB(178, 160, 255),
         off = Color3.fromRGB(52, 52, 64),
@@ -44,7 +46,8 @@ return {
         min_size = 4,
         max_size = 19.6,
         max_opacity = 0.88,
-        pos_lerp = 0.23,
+        ambient_opacity = 0.12, -- bolinhas levemente visiveis em repouso
+        pos_lerp = 0.5, -- quanto maior, mais colado no cursor (0.23 = mais suave)
         opacity_lerp = 0.13,
         glow_layers = 22,
         glow_peak = 0.13,
