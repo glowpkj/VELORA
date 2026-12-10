@@ -36,13 +36,11 @@ local function is_bindable(input)
     return kind == Enum.UserInputType.MouseButton1
         or kind == Enum.UserInputType.MouseButton2
         or kind == Enum.UserInputType.MouseButton3
-        or kind == Enum.UserInputType.MouseButton4
-        or kind == Enum.UserInputType.MouseButton5
 end
 
 function Keybind.new(parent, config)
     config = config or {}
-    local value = config.default or Enum.UserInputType.MouseButton5
+    local value = config.default or Enum.KeyCode.LeftAlt
     local listening = false
     local listener = nil
 

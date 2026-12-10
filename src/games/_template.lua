@@ -16,7 +16,7 @@ local Game = {
 }
 
 local function log(...)
-    print("[VELORA:" .. Game.name .. "]", ...)
+    print(Game.name .. ":", ...)
 end
 
 -- utilitarios do jogo ficam aqui

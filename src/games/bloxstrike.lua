@@ -39,7 +39,7 @@ local CONFIG = {
     spawn_team_radius = 60,
 
     aimbot = true,
-    aim_key = Enum.UserInputType.MouseButton5,
+    aim_key = Enum.KeyCode.LeftAlt,
     aim_fov = 150,
     aim_smooth = 0.3,
     aim_wall_check = true,
@@ -788,7 +788,7 @@ local esp_connection = RunService.Heartbeat:Connect(function(dt)
     local ok, err = pcall(update_esp, dt)
     if not ok and not first_error_shown then
         first_error_shown = true
-        warn("[VELORA:bloxstrike] erro no esp:", err)
+        warn("erro no esp:", err)
     end
 end)
 
@@ -806,7 +806,7 @@ task.delay(2, function()
         end
     end
     print(string.format(
-        "[VELORA:bloxstrike] personagens: %d | alvos: %d | drawing: %s | time: %s",
+        "personagens: %d | alvos: %d | drawing: %s | time: %s",
         total, matched, drawing_ok and "on" or "off", tostring(get_local_team_name() or "?")
     ))
 end)

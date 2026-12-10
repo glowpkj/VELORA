@@ -1,5 +1,5 @@
 --[[
-    VELORA loader v0.0.4
+    VELORA loader v0.0.5
     uso: loadstring(game:HttpGet("https://raw.githubusercontent.com/glowpkj/VELORA/main/loader.lua"))()
 
     fluxo:
@@ -11,7 +11,7 @@
 
 local CONFIG = {
     name = "VELORA",
-    version = "0.0.4",
+    version = "0.0.5",
     raw = "https://raw.githubusercontent.com/glowpkj/VELORA/main/",
     manifest_path = "games.lua",
     version_path = "version.lua",
@@ -24,12 +24,12 @@ local genv = (getgenv and getgenv()) or _G
 local compile = loadstring or load
 
 local function log(...)
-    print("[VELORA]", ...)
+    print(...)
 end
 
 local function debug(...)
     if genv.__VELORA_DEBUG then
-        print("[VELORA:debug]", ...)
+        print("debug:", ...)
     end
 end
 
@@ -43,7 +43,7 @@ local function notify(title, text)
     end)
 end
 
--- tenta cada transporte de HTTP que os executores expÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Âµem
+-- tenta cada transporte de HTTP que os executores expÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµem
 local function http_get(url)
     local attempts = {
         function() return game:HttpGet(url, true) end,
@@ -87,6 +87,25 @@ end
 local function compile_chunk(source, path)
     if type(compile) ~= "function" then return nil, "executor sem loadstring" end
     return compile(source, "@VELORA/" .. path)
+end
+
+-- handler de erro a prova de falha: nunca deixa "error in error handling"
+local function describe_error(e)
+    local ok, text = pcall(function()
+        return tostring(e)
+    end)
+    if not ok or type(text) ~= "string" then
+        return "erro sem mensagem"
+    end
+
+    local ok_trace, traced = pcall(function()
+        return debug.traceback(text, 2)
+    end)
+    if ok_trace and type(traced) == "string" then
+        return traced
+    end
+
+    return text
 end
 
 local function parse_version_parts(v)
@@ -133,7 +152,7 @@ if CONFIG.auto_update and not genv.__VELORA_SELF_UPDATED then
             notify(CONFIG.name, "Atualizando loader -> v" .. remote.version)
             local ok, err = pcall(chunk)
             if not ok then
-                warn("[VELORA] self-update falhou:", err)
+                warn("self-update falhou:", err)
             end
             return
         end
@@ -143,7 +162,7 @@ end
 genv.__VELORA_SELF_UPDATED = nil
 
 if type(compile) ~= "function" then
-    warn("[VELORA] executor sem loadstring/load")
+    warn("executor sem loadstring/load")
     return
 end
 
@@ -225,20 +244,18 @@ local function run_scripts(paths)
         local source = fetch(path)
         if not source then
             results[#results + 1] = { path = path, ok = false, err = "download falhou" }
-            warn("[VELORA] download falhou:", path)
+            warn("download falhou:", path)
             continue
         end
 
         local chunk, compile_err = compile_chunk(source, path)
         if not chunk then
             results[#results + 1] = { path = path, ok = false, err = compile_err }
-            warn("[VELORA] sintaxe:", path, compile_err)
+            warn("sintaxe:", path, compile_err)
             continue
         end
 
-        local ok, run_err = xpcall(chunk, function(e)
-            return debug.traceback(tostring(e), 2)
-        end)
+        local ok, run_err = xpcall(chunk, describe_error)
 
         results[#results + 1] = {
             path = path,
@@ -247,7 +264,7 @@ local function run_scripts(paths)
         }
 
         if not ok then
-            warn("[VELORA] erro em", path .. ":\n" .. tostring(run_err))
+            warn("erro em", path .. ":\n" .. tostring(run_err))
         end
     end
     return results
@@ -284,9 +301,7 @@ genv.VELORA.require = function(path)
     if not chunk then
         error(compile_err, 2)
     end
-    local ok, result = xpcall(chunk, function(e)
-        return debug.traceback(tostring(e), 2)
-    end)
+    local ok, result = xpcall(chunk, describe_error)
     if not ok then
         error(result, 2)
     end

@@ -1,4 +1,4 @@
 return {
-    version = "0.0.4",
-    notes = "ESP vida (Health/MaxHealth), team check (highlight + spawn), mira default MB5, componentes keybind e slider",
+    version = "0.0.5",
+    notes = "terminal sem tags, handler de erro seguro, mira sem MB5 invalido (Roblox nao expoe botoes 4/5)",
 }

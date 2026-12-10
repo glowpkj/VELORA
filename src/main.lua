@@ -223,7 +223,7 @@ local function create_gui()
         task.wait(0.2)
         gui:Destroy()
         genv.__VELORA_GUI = nil
-        print("[VELORA] HUD fechado. Scripts seguem ativos.")
+        print("HUD fechado. Scripts seguem ativos.")
     end)
 
     panel.BackgroundTransparency = 1
@@ -239,4 +239,4 @@ pcall(create_gui)
 
 local ok_game = ctx.game and ctx.game.place_name or "?"
 local plan_count = #((ctx.scripts and #ctx.scripts > 0) and ctx.scripts or ctx.plan or {})
-print(string.format("[VELORA] v%s | jogo: %s | %d script(s)", tostring(ctx.loader_version), tostring(ok_game), plan_count))
+print(string.format("v%s | jogo: %s | %d script(s)", tostring(ctx.loader_version), tostring(ok_game), plan_count))
