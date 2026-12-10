@@ -1,4 +1,4 @@
 return {
-    version = "0.0.15",
-    notes = "abas na biblioteca (visual/player/etc), aimbot do bloxstrike corrigido, fov do aimbot e otimizacao de fps",
+    version = "0.0.16",
+    notes = "handler do Normal duelo (ESP + wallhack em workspace.PlayersCharacters) e aimbot forte no universal",
 }

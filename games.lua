@@ -7,6 +7,10 @@ return {
             name = "BloxStrike",
             scripts = { "src/games/bloxstrike.lua" },
         },
+        [114689356953798] = {
+            name = "Normal duelo",
+            scripts = { "src/games/duelo.lua" },
+        },
     },
 
     universes = {
