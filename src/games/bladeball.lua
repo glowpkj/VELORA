@@ -4,6 +4,7 @@
     bola: workspace.Balls -> BasePart com atributo realBall = true
           (as bolas nascem com nome numerico aleatorio; o atributo e o que vale)
           o atributo target diz quem a bola esta mirando
+          arena de treino: workspace.TrainingBalls (sem atributo, toda bola vale)
 
     hitbox: part "velorahitbox" em forma de bola (esfera), soldada no
             HumanoidRootPart. criada ao iniciar e recriada a cada respawn.
@@ -129,24 +130,40 @@ end
 -- deteccao das bolas
 -- ---------------------------------------------------------------------------
 
+-- Balls: partida normal, so a part com realBall = true vale
+-- TrainingBalls: arena de treino, toda part vale (sem atributo nos dummies)
+local SOURCES = {
+    { folder = "Balls", strict = true },
+    { folder = "TrainingBalls", strict = false },
+}
+
 local function find_real_balls()
-    local folder = Workspace:FindFirstChild("Balls")
-    if not folder then
-        return {}
+    local list = {}
+
+    for _, source in ipairs(SOURCES) do
+        local folder = Workspace:FindFirstChild(source.folder)
+        if folder then
+            for _, object in ipairs(folder:GetChildren()) do
+                local part = object
+                if not object:IsA("BasePart") then
+                    part = object:FindFirstChildWhichIsA("BasePart", true)
+                end
+                if part and part.Parent ~= nil then
+                    local flag = part:GetAttribute("realBall")
+                    local accepted
+                    if source.strict then
+                        accepted = flag == true
+                    else
+                        accepted = flag ~= false
+                    end
+                    if accepted then
+                        list[#list + 1] = part
+                    end
+                end
+            end
+        end
     end
 
-    local list = {}
-    for _, object in ipairs(folder:GetChildren()) do
-        local part = object
-        if not object:IsA("BasePart") then
-            part = object:FindFirstChildWhichIsA("BasePart", true)
-        end
-        if part
-            and part:GetAttribute("realBall") == true
-            and part.Parent ~= nil then
-            list[#list + 1] = part
-        end
-    end
     return list
 end
 
@@ -330,7 +347,8 @@ local function update(dt)
             end
         end
 
-        if ball:GetAttribute("target") == local_player.Name then
+        local alvo_attr = ball:GetAttribute("target")
+        if alvo_attr == nil or alvo_attr == local_player.Name then
             alvo = alvo or ball
         end
 
@@ -426,7 +444,8 @@ if not ok_ui then
 end
 
 log("handler ativo | place", game.PlaceId,
-    Workspace:FindFirstChild("Balls") and "| workspace.Balls ok" or "| workspace.Balls nao encontrado")
+    "| Balls", Workspace:FindFirstChild("Balls") and "ok" or "-",
+    "| TrainingBalls", Workspace:FindFirstChild("TrainingBalls") and "ok" or "-")
 
 -- ---------------------------------------------------------------------------
 -- start
