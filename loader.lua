@@ -11,7 +11,7 @@
 
 local CONFIG = {
     name = "VELORA",
-    version = "0.0.12",
+    version = "0.0.13",
     raw = "https://raw.githubusercontent.com/glowpkj/VELORA/main/",
     manifest_path = "games.lua",
     version_path = "version.lua",
@@ -341,7 +341,8 @@ for _, r in ipairs(results) do
 end
 
 if failures == 0 then
-    notify(CONFIG.name, string.format("%s carregado", tostring(entry.name or "script")))
+    local nome = (entry and entry.name) or "script universal"
+    notify(CONFIG.name, string.format("%s carregado", tostring(nome)))
 else
     notify(CONFIG.name, string.format("%d de %d script(s) falharam. Veja o console.", failures, #scripts))
 end
