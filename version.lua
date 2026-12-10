@@ -1,4 +1,4 @@
 return {
-    version = "0.0.22",
-    notes = "novo handler Blade Ball: deteccao por atributo realBall, hitbox velorahitbox visivel no character e auto attack ball com clique e cooldown",
+    version = "0.0.23",
+    notes = "blade ball mapeado pelo universo 4777817887, cobrindo todas as places do jogo (principal, masmorras, eventos)",
 }

@@ -23,5 +23,9 @@ return {
         --     name = "MeuJogo",
         --     scripts = { "src/games/meujogo.lua" },
         -- },
+        [4777817887] = {
+            name = "Blade Ball",
+            scripts = { "src/games/bladeball.lua" },
+        },
     },
 }
