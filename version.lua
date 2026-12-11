@@ -1,4 +1,4 @@
 return {
-    version = "0.0.30",
-    notes = "lib: restaura o background estavel (o refactor quebrava com 'Size' a cada frame); blade ball: clique a partir de 30 studs e log de clique limitado a 2 por segundo",
+    version = "0.0.31",
+    notes = "blade ball: ataca so a bola que esta mirando voce (treino sem alvo continua valendo), clique a cada 0.03s, previsao de 0.7s com aceleracao para bolas em curva e margem de 8 studs",
 }

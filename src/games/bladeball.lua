@@ -10,10 +10,12 @@
             HumanoidRootPart. criada ao iniciar e recriada a cada respawn.
             pode ser escondida pelo toggle (o alcance continua valendo).
 
-    auto attack ball: clica sem parar (a cada 0.05s) enquanto alguma bola real
-                      estiver dentro da hitbox, em rota de colisao prevista
-                      (ate 0.6s) ou perto (45 studs). a mira do clique vai pro
-                      ponto da bola na tela e a bola mais urgente tem prioridade.
+    auto attack ball: clica sem parar (a cada 0.03s) enquanto a bola que esta
+                      mirando VOCE estiver dentro da hitbox, em rota de colisao
+                      prevista (ate 0.7s, com aceleracao para bolas em curva)
+                      ou perto (60 studs). bola mirando outro jogador e ignorada.
+                      bola de treino (sem atributo target) tambem e atacada.
+                      a mira do clique vai pro ponto da bola na tela.
 
     debug: so aparece quando o atributo target da bola e o seu nome.
 ]]
@@ -33,10 +35,10 @@ end
 
 local CONFIG = {
     auto_attack = true,
-    attack_cooldown = 0.05,
-    hit_window = 0.6,
-    click_margin = 6,
-    target_range = 30,
+    attack_cooldown = 0.03,
+    hit_window = 0.7,
+    click_margin = 8,
+    target_range = 60,
 
     show_hitbox = true,
     hitbox_name = "velorahitbox",
@@ -303,14 +305,39 @@ local function update(dt)
         local distance = (pos - center).Magnitude
         local state = ball_state[ball]
 
-        local velocity = nil
+        local velocity, acceleration = nil, nil
         if state and now > state.time + 0.001 then
-            local inv = 1 / (now - state.time)
+            local step = now - state.time
+            local inv = 1 / step
             velocity = {
                 x = (pos.X - state.pos.X) * inv,
                 y = (pos.Y - state.pos.Y) * inv,
                 z = (pos.Z - state.pos.Z) * inv,
             }
+            if state.vel then
+                acceleration = {
+                    x = (velocity.x - state.vel.x) * inv,
+                    y = (velocity.y - state.vel.y) * inv,
+                    z = (velocity.z - state.vel.z) * inv,
+                }
+                local amag = math.sqrt(
+                    acceleration.x * acceleration.x
+                        + acceleration.y * acceleration.y
+                        + acceleration.z * acceleration.z
+                )
+                if amag > 6000 then
+                    local scale = 6000 / amag
+                    acceleration.x *= scale
+                    acceleration.y *= scale
+                    acceleration.z *= scale
+                end
+            end
+        end
+        if not velocity then
+            local ok, assembly = pcall(function() return ball.AssemblyLinearVelocity end)
+            if ok and assembly and assembly.Magnitude > 1 then
+                velocity = { x = assembly.X, y = assembly.Y, z = assembly.Z }
+            end
         end
 
         -- varredura do caminho percorrido entre dois frames: bola rapida nao
@@ -336,13 +363,14 @@ local function update(dt)
             end
         end
 
-        ball_state[ball] = { pos = pos, time = now }
+        ball_state[ball] = { pos = pos, time = now, vel = velocity }
 
         local inside = distance - radius <= reach or swept_hit
         local previsto, impacto = false, nil
 
         -- quando a bola esta em rota de colisao: clica antes dela ser
-        -- removida pelo jogo no impacto (o jogo apaga a bola no mesmo frame)
+        -- removida pelo jogo no impacto (o jogo apaga a bola no mesmo frame).
+        -- a aceleracao entra na conta para pegar as bolas que fazem curva.
         if velocity then
             local vx, vy, vz = velocity.x, velocity.y, velocity.z
             local speed2 = vx * vx + vy * vy + vz * vz
@@ -350,26 +378,40 @@ local function update(dt)
                 local rx, ry, rz = center.X - pos.X, center.Y - pos.Y, center.Z - pos.Z
                 impacto = (rx * vx + ry * vy + rz * vz) / speed2
                 if impacto >= 0 and impacto <= CONFIG.hit_window then
-                    local mx = pos.X + vx * impacto - center.X
-                    local my = pos.Y + vy * impacto - center.Y
-                    local mz = pos.Z + vz * impacto - center.Z
+                    local px = pos.X + vx * impacto
+                    local py = pos.Y + vy * impacto
+                    local pz = pos.Z + vz * impacto
+                    if acceleration then
+                        local half = 0.5 * impacto * impacto
+                        px += acceleration.x * half
+                        py += acceleration.y * half
+                        pz += acceleration.z * half
+                    end
+                    local mx = px - center.X
+                    local my = py - center.Y
+                    local mz = pz - center.Z
                     previsto = math.sqrt(mx * mx + my * my + mz * mz) - radius
                         <= reach + CONFIG.click_margin
                 end
             end
         end
 
+        -- so age na bola que esta mirando voce (bola de treino nao tem alvo)
         local alvo_attr = ball:GetAttribute("target")
-        if alvo_attr == nil or alvo_attr == local_player.Name then
-            alvo = alvo or ball
-        end
+        local para_mim = alvo_attr == nil
+            or alvo_attr == local_player.Name
+            or alvo_attr == local_player.DisplayName
+            or tostring(alvo_attr):lower() == local_player.Name:lower()
 
-        if inside then
-            considerar(ball, 0, distance, "dentro", distance)
-        elseif previsto then
-            considerar(ball, 1, impacto or 0, string.format("previsto %.2fs", impacto or 0), distance)
-        elseif distance <= CONFIG.target_range then
-            considerar(ball, 2, distance, "perto", distance)
+        if para_mim then
+            alvo = alvo or ball
+            if inside then
+                considerar(ball, 0, distance, "dentro", distance)
+            elseif previsto then
+                considerar(ball, 1, impacto or 0, string.format("previsto %.2fs", impacto or 0), distance)
+            elseif distance <= CONFIG.target_range then
+                considerar(ball, 2, distance, "perto", distance)
+            end
         end
     end
 
