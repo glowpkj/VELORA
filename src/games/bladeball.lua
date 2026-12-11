@@ -36,7 +36,7 @@ local CONFIG = {
     attack_cooldown = 0.05,
     hit_window = 0.6,
     click_margin = 6,
-    target_range = 45,
+    target_range = 30,
 
     show_hitbox = true,
     hitbox_name = "velorahitbox",
@@ -236,6 +236,7 @@ end
 
 local next_attack = 0
 local next_debug = 0
+local next_click_log = 0
 local ball_state = {}
 local target_ball = nil
 
@@ -405,9 +406,12 @@ local function update(dt)
     next_attack = now + CONFIG.attack_cooldown
 
     local method = attack(clicavel)
-    log("clique na bola", tostring(clicavel.Name),
-        string.format("dist %.1f", clicavel_dist), "|", motivo,
-        "| via", tostring(method))
+    if now >= next_click_log then
+        next_click_log = now + 0.5
+        log("clique na bola", tostring(clicavel.Name),
+            string.format("dist %.1f", clicavel_dist), "|", motivo,
+            "| via", tostring(method))
+    end
 end
 
 -- ---------------------------------------------------------------------------

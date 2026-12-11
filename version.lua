@@ -1,4 +1,4 @@
 return {
-    version = "0.0.29",
-    notes = "blade ball: auto attack muito mais agressivo (clique a cada 0.05s), previsao com margem e janela maior, ataque em qualquer bola perto (45 studs) e prioridade pra bola mais urgente",
+    version = "0.0.30",
+    notes = "lib: restaura o background estavel (o refactor quebrava com 'Size' a cada frame); blade ball: clique a partir de 30 studs e log de clique limitado a 2 por segundo",
 }
