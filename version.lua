@@ -1,4 +1,4 @@
 return {
-    version = "0.0.28",
-    notes = "blade ball: arena de treino (workspace.TrainingBalls) tambem vale como bola real, com debug liberado quando a bola nao tem alvo",
+    version = "0.0.29",
+    notes = "blade ball: auto attack muito mais agressivo (clique a cada 0.05s), previsao com margem e janela maior, ataque em qualquer bola perto (45 studs) e prioridade pra bola mais urgente",
 }

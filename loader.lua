@@ -1,5 +1,5 @@
 --[[
-    VELORA loader v0.0.28
+    VELORA loader v0.0.29
     uso: bootstrap do repositorio (o caminho vem por commit sha, sem cache de executor)
 
     fluxo:
@@ -11,7 +11,7 @@
 
 local CONFIG = {
     name = "VELORA",
-    version = "0.0.28",
+    version = "0.0.29",
     raw = "https://raw.githubusercontent.com/glowpkj/VELORA/main/",
     manifest_path = "games.lua",
     version_path = "version.lua",

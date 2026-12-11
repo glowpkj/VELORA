@@ -10,10 +10,10 @@
             HumanoidRootPart. criada ao iniciar e recriada a cada respawn.
             pode ser escondida pelo toggle (o alcance continua valendo).
 
-    auto attack ball: clique disparado quando alguma bola real entra no
-                      alcance da hitbox, cruza o caminho dela entre dois
-                      frames ou esta em rota de colisao prevista. a mira do
-                      clique vai pro ponto da bola na tela.
+    auto attack ball: clica sem parar (a cada 0.05s) enquanto alguma bola real
+                      estiver dentro da hitbox, em rota de colisao prevista
+                      (ate 0.6s) ou perto (45 studs). a mira do clique vai pro
+                      ponto da bola na tela e a bola mais urgente tem prioridade.
 
     debug: so aparece quando o atributo target da bola e o seu nome.
 ]]
@@ -33,8 +33,10 @@ end
 
 local CONFIG = {
     auto_attack = true,
-    attack_cooldown = 0.25,
-    hit_window = 0.35,
+    attack_cooldown = 0.05,
+    hit_window = 0.6,
+    click_margin = 6,
+    target_range = 45,
 
     show_hitbox = true,
     hitbox_name = "velorahitbox",
@@ -284,7 +286,15 @@ local function update(dt)
     end
 
     local clicavel, motivo, clicavel_dist = nil, nil, nil
+    local prioridade, metrica = math.huge, math.huge
     local alvo = nil
+
+    local function considerar(ball, p, m, reason, distance)
+        if p < prioridade or (p == prioridade and m < metrica) then
+            prioridade, metrica = p, m
+            clicavel, motivo, clicavel_dist = ball, reason, distance
+        end
+    end
 
     for _, ball in ipairs(balls) do
         local pos = ball.Position
@@ -342,7 +352,8 @@ local function update(dt)
                     local mx = pos.X + vx * impacto - center.X
                     local my = pos.Y + vy * impacto - center.Y
                     local mz = pos.Z + vz * impacto - center.Z
-                    previsto = math.sqrt(mx * mx + my * my + mz * mz) - radius <= reach
+                    previsto = math.sqrt(mx * mx + my * my + mz * mz) - radius
+                        <= reach + CONFIG.click_margin
                 end
             end
         end
@@ -352,10 +363,12 @@ local function update(dt)
             alvo = alvo or ball
         end
 
-        if not clicavel and (inside or previsto) then
-            clicavel = ball
-            clicavel_dist = distance
-            motivo = inside and "dentro" or string.format("previsto %.2fs", impacto or 0)
+        if inside then
+            considerar(ball, 0, distance, "dentro", distance)
+        elseif previsto then
+            considerar(ball, 1, impacto or 0, string.format("previsto %.2fs", impacto or 0), distance)
+        elseif distance <= CONFIG.target_range then
+            considerar(ball, 2, distance, "perto", distance)
         end
     end
 
