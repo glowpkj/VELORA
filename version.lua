@@ -1,4 +1,4 @@
 return {
-    version = "0.0.32",
-    notes = "blade ball: previsao proporcional a velocidade da bola (lenta 0.7s, rapida ate 2.5s) e clique disparado em todos os canais do executor (vim + tool + mouse1click + virtualuser)",
+    version = "0.0.33",
+    notes = "blade ball: previsao puramente por distancia (bola vindo pra voce a ate 150 studs ja leva clique), sem conta de velocidade",
 }

@@ -11,11 +11,9 @@
             pode ser escondida pelo toggle (o alcance continua valendo).
 
     auto attack ball: clica sem parar (a cada 0.03s) enquanto a bola que esta
-                      mirando VOCE estiver dentro da hitbox, em rota de colisao
-                      prevista ou perto (60 studs). a janela de previsao cresce
-                      com a velocidade da bola (lenta ~0.7s, muito rapida ate
-                      2.5s), entao bola veloz e atacada muito mais longe.
-                      bola mirando outro jogador e ignorada.
+                      mirando VOCE estiver dentro da hitbox, vindo na sua
+                      direcao a ate 150 studs (previsao por distancia) ou
+                      perto (60 studs). bola mirando outro jogador e ignorada.
                       bola de treino (sem atributo target) tambem e atacada.
                       a mira do clique vai pro ponto da bola na tela.
 
@@ -38,12 +36,9 @@ end
 local CONFIG = {
     auto_attack = true,
     attack_cooldown = 0.03,
-    hit_window = 0.7, -- janela base: bola a window_speed studs/s
-    window_speed = 80, -- velocidade que equivale a janela base
-    max_hit_window = 2.5, -- teto da janela para bola muito rapida
+    predict_range = 150, -- bola que vem pra voce e esta a ate 150 studs
     click_margin = 8,
     target_range = 60,
-    warn_range = 120,
 
     show_hitbox = true,
     hitbox_name = "velorahitbox",
@@ -313,7 +308,7 @@ local function update(dt)
         local distance = (pos - center).Magnitude
         local state = ball_state[ball]
 
-        local velocity, acceleration = nil, nil
+        local velocity = nil
         if state and now > state.time + 0.001 then
             local step = now - state.time
             local inv = 1 / step
@@ -322,24 +317,6 @@ local function update(dt)
                 y = (pos.Y - state.pos.Y) * inv,
                 z = (pos.Z - state.pos.Z) * inv,
             }
-            if state.vel then
-                acceleration = {
-                    x = (velocity.x - state.vel.x) * inv,
-                    y = (velocity.y - state.vel.y) * inv,
-                    z = (velocity.z - state.vel.z) * inv,
-                }
-                local amag = math.sqrt(
-                    acceleration.x * acceleration.x
-                        + acceleration.y * acceleration.y
-                        + acceleration.z * acceleration.z
-                )
-                if amag > 6000 then
-                    local scale = 6000 / amag
-                    acceleration.x *= scale
-                    acceleration.y *= scale
-                    acceleration.z *= scale
-                end
-            end
         end
         if not velocity then
             local ok, assembly = pcall(function() return ball.AssemblyLinearVelocity end)
@@ -371,45 +348,21 @@ local function update(dt)
             end
         end
 
-        ball_state[ball] = { pos = pos, time = now, vel = velocity }
+        ball_state[ball] = { pos = pos, time = now }
 
         local inside = distance - radius <= reach or swept_hit
         local previsto, impacto = false, nil
-        local pred_speed = nil
 
-        -- quando a bola esta em rota de colisao: clica antes dela ser
-        -- removida pelo jogo no impacto (o jogo apaga a bola no mesmo frame).
-        -- a aceleracao entra na conta para pegar as bolas que fazem curva.
-        if velocity then
+        -- previsao por distancia: qualquer bola que vem na sua direcao e esta
+        -- a ate predict_range ja leva clique.
+        if velocity and distance <= CONFIG.predict_range then
             local vx, vy, vz = velocity.x, velocity.y, velocity.z
             local speed2 = vx * vx + vy * vy + vz * vz
             if speed2 > 1 then
-                -- janela de previsao proporcional a velocidade: quanto mais
-                -- rapida a bola, mais longe o predict dispara (teto no CONFIG)
-                local speed = math.sqrt(speed2)
-                local window = math.clamp(
-                    CONFIG.hit_window * (speed / CONFIG.window_speed),
-                    CONFIG.hit_window,
-                    CONFIG.max_hit_window
-                )
-                pred_speed = speed
                 local rx, ry, rz = center.X - pos.X, center.Y - pos.Y, center.Z - pos.Z
                 impacto = (rx * vx + ry * vy + rz * vz) / speed2
-                if impacto >= 0 and impacto <= window then
-                    local px = pos.X + vx * impacto
-                    local py = pos.Y + vy * impacto
-                    local pz = pos.Z + vz * impacto
-                    if acceleration then
-                        local half = 0.5 * impacto * impacto
-                        px += acceleration.x * half
-                        py += acceleration.y * half
-                        pz += acceleration.z * half
-                    end
-                    local mx = px - center.X
-                    local my = py - center.Y
-                    local mz = pz - center.Z
-                    previsto = math.sqrt(mx * mx + my * my + mz * mz) - radius
-                        <= reach + CONFIG.click_margin
+                if impacto >= 0 then
+                    previsto = true
                 end
             end
         end
@@ -426,13 +379,7 @@ local function update(dt)
             if inside then
                 considerar(ball, 0, distance, "dentro", distance)
             elseif previsto then
-                considerar(
-                    ball,
-                    1,
-                    impacto or 0,
-                    string.format("previsto %.2fs @ %d/s", impacto or 0, pred_speed or 0),
-                    distance
-                )
+                considerar(ball, 1, impacto or 0, string.format("previsto %.2fs", impacto or 0), distance)
             elseif distance <= CONFIG.target_range then
                 considerar(ball, 2, distance, "perto", distance)
             end
